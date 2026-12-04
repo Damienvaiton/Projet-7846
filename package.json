@@ -1,0 +1,15 @@
+{
+  "name": "projet-7846",
+  "private": true,
+  "type": "module",
+  "workspaces": ["backend", "web"],
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "dev:backend": "npm run dev -w backend",
+    "dev:web": "npm run dev -w web",
+    "dev:phone": "npm run dev:phone -w web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test -w backend",
+    "build": "npm run build --workspaces"
+  }
+}
