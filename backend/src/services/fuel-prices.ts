@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TtlCache } from "./cache.js";
-import { haversineKm, type Point } from "./geo.js";
+import type { Point } from "./geo.js";
 import { getJson, UpstreamError, type Fetch } from "./http.js";
 
 export const FUELS = ["gazole", "e10", "sp95", "sp98", "e85", "gplc"] as const;
@@ -10,7 +10,7 @@ const DATASET_URL =
   "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/" +
   "prix-des-carburants-en-france-flux-instantane-v2/records";
 const PAGE_SIZE = 100;
-const MAX_PAGES = 5;
+const MAX_PAGES = 10;
 /** Older prices are too doubtful to be ranked. */
 const MAX_PRICE_AGE_MS = 30 * 24 * 3600 * 1000;
 
@@ -60,20 +60,31 @@ function toStation(record: Record<string, unknown>, fuel: Fuel): PricedStation |
   };
 }
 
+/** Rounded to about 1 km: exact positions are never sent to the price service. */
+const round = (p: Point) => ({
+  latitude: Math.round(p.latitude * 100) / 100,
+  longitude: Math.round(p.longitude * 100) / 100,
+});
+
 export function createFuelPrices(fetcher: Fetch) {
   // The source is refreshed every 10 minutes.
   const cache = new TtlCache<PricedStation[]>(10 * 60_000);
 
-  async function download(center: Point, radiusKm: number, fuel: Fuel) {
+  /** Current prices inside any of the circles (centers rounded here). */
+  async function inCircles(centers: readonly Point[], radiusKm: number, fuel: Fuel) {
+    // Only numbers and a fixed fuel name enter the query.
+    const circles = centers
+      .map(round)
+      .map((c) => `within_distance(geom, geom'POINT(${c.longitude} ${c.latitude})', ${radiusKm}km)`);
+    const where = `(${[...new Set(circles)].join(" or ")}) and ${fuel}_prix is not null`;
+
+    const cached = cache.get(where);
+    if (cached) return cached;
+
     const stations: PricedStation[] = [];
     for (let offset = 0; offset < MAX_PAGES * PAGE_SIZE; offset += PAGE_SIZE) {
       const url = new URL(DATASET_URL);
-      // Only validated numbers and a fixed fuel name enter the query.
-      url.searchParams.set(
-        "where",
-        `within_distance(geom, geom'POINT(${center.longitude} ${center.latitude})', ${radiusKm}km)` +
-          ` and ${fuel}_prix is not null`,
-      );
+      url.searchParams.set("where", where);
       url.searchParams.set("limit", String(PAGE_SIZE));
       url.searchParams.set("offset", String(offset));
 
@@ -85,22 +96,9 @@ export function createFuelPrices(fetcher: Fetch) {
       }
       if (offset + PAGE_SIZE >= parsed.data.total_count) break;
     }
+    cache.set(where, stations);
     return stations;
   }
 
-  return async function findStations(origin: Point, radiusKm: number, fuel: Fuel) {
-    // The exact position is not sent out: query around a point rounded to about
-    // 1 km, with a margin, then filter here.
-    const center = {
-      latitude: Math.round(origin.latitude * 100) / 100,
-      longitude: Math.round(origin.longitude * 100) / 100,
-    };
-    const key = `${center.latitude},${center.longitude},${radiusKm},${fuel}`;
-    let stations = cache.get(key);
-    if (!stations) {
-      stations = await download(center, radiusKm + 1, fuel);
-      cache.set(key, stations);
-    }
-    return stations.filter((s) => haversineKm(origin, s) <= radiusKm);
-  };
+  return inCircles;
 }

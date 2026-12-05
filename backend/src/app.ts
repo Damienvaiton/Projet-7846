@@ -3,27 +3,66 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { z } from "zod";
 import { createLogger, requestLogger } from "./logger.js";
+import type { Ranked } from "./profitability.js";
 import { createFuelPrices, FUELS } from "./services/fuel-prices.js";
 import { createGeocoding } from "./services/geocoding.js";
 import type { Fetch } from "./services/http.js";
-import { createNearby } from "./services/nearby.js";
 import { createRouting } from "./services/routing.js";
+import { createSearch, type Found } from "./services/search.js";
+import type { Point } from "./services/geo.js";
 
-// Strict objects: unknown fields are rejected, not silently ignored.
-const nearbyRequest = z.strictObject({
+const point = {
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+};
+
+const refill = {
   fuel: z.enum(FUELS),
   consumption: z.number().positive().max(50),
   liters: z.number().positive().max(200),
+  hourlyValue: z.number().min(0).max(200).default(0),
+  rangeKm: z.number().positive().max(5_000).optional(),
+};
+
+// Strict objects: unknown fields are rejected, not silently ignored.
+const nearbyRequest = z.strictObject({
+  ...point,
+  ...refill,
   radiusKm: z.number().int().min(1).max(30),
+});
+
+const routeRequest = z.strictObject({
+  ...point,
+  ...refill,
+  destination: z.strictObject(point),
+  corridorKm: z.number().int().min(1).max(10),
 });
 
 const geocodeRequest = z.strictObject({
   query: z.string().trim().min(3).max(200),
 });
 
-const roundToCents = (value: number) => Math.round(value * 100) / 100;
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+const toResponse = (s: Ranked<Found>) => ({
+  ...s,
+  distanceKm: round2(s.distanceKm),
+  extraKm: round2(s.extraKm),
+  extraMin: Math.round(s.extraMin),
+  tripLiters: round2(s.tripLiters),
+  totalCost: round2(s.totalCost),
+  timeCost: round2(s.timeCost),
+  savings: round2(s.savings),
+  worthFromLiters: s.worthFromLiters === null ? null : Math.ceil(s.worthFromLiters),
+});
+
+/** Thins a path out: the map does not need every point. */
+const simplify = (path: Point[]) => {
+  const step = Math.ceil(path.length / 500);
+  return path
+    .filter((_, i) => i % step === 0 || i === path.length - 1)
+    .map((p) => [p.latitude, p.longitude]);
+};
 
 // Requiring JSON also forces a CORS preflight on cross-origin browser calls.
 const requireJson: RequestHandler = (req, res, next) => {
@@ -60,7 +99,7 @@ export function createApp({
 } = {}) {
   const app = express();
 
-  const rankNearby = createNearby(
+  const search = createSearch(
     createFuelPrices(fetcher),
     createRouting(fetcher, { spacingMs: routingSpacingMs }),
     (reason) => logger.warn({ reason }, "routing failed, distances estimated"),
@@ -106,15 +145,32 @@ export function createApp({
       return;
     }
 
-    const ranked = await rankNearby(parsed.data);
+    const { latitude, longitude, radiusKm, ...options } = parsed.data;
+    const stations = await search.nearby({ latitude, longitude }, radiusKm, options);
+    res.json({ stations: stations.map(toResponse) });
+  });
+
+  app.post("/api/route", ...external, async (req, res) => {
+    const parsed = routeRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: z.prettifyError(parsed.error) });
+      return;
+    }
+
+    const { latitude, longitude, destination, corridorKm, ...options } = parsed.data;
+    const { route, stations } = await search.alongRoute(
+      { latitude, longitude },
+      destination,
+      corridorKm,
+      options,
+    );
     res.json({
-      stations: ranked.map((s) => ({
-        ...s,
-        distanceKm: roundToCents(s.distanceKm),
-        tripLiters: roundToCents(s.tripLiters),
-        totalCost: roundToCents(s.totalCost),
-        savings: roundToCents(s.savings),
-      })),
+      route: {
+        distanceKm: round2(route.distanceKm),
+        durationMin: Math.round(route.durationMin),
+        path: simplify(route.path),
+      },
+      stations: stations.map(toResponse),
     });
   });
 

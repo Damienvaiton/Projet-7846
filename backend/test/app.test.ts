@@ -24,6 +24,9 @@ const records = [
   record(4, 49.5, 1.0), // outside the radius
 ];
 
+const destination = { latitude: 49.0366, longitude: 2.3522 };
+const destinationParam = "2.3522,49.0366";
+
 /** Fake public services. Road distances: 2 km to the near station, 12 km to the far one. */
 function fakeFetch({ routing = true, prices = true } = {}) {
   return vi.fn(async (input: string | URL | Request) => {
@@ -35,8 +38,19 @@ function fakeFetch({ routing = true, prices = true } = {}) {
     }
     if (url.pathname.endsWith("/itineraire")) {
       if (!routing) return new Response("down", { status: 503 });
-      const near = url.searchParams.get("end")!.endsWith(",48.8740");
-      return Response.json({ distance: near ? 2 : 12 });
+      const [start, end] = [url.searchParams.get("start")!, url.searchParams.get("end")!];
+      // Whole trip: 20 km. Through the near station: 21 km, through the far one: 30 km.
+      if (end === destinationParam) {
+        if (start.endsWith(",48.8740")) return Response.json({ distance: 19, duration: 22 });
+        if (start.endsWith(",48.9460")) return Response.json({ distance: 18, duration: 25 });
+        return Response.json({
+          distance: 20,
+          duration: 24,
+          geometry: { coordinates: [[2.3522, 48.8566], [2.3522, 49.0366]] },
+        });
+      }
+      const near = end.endsWith(",48.8740");
+      return Response.json({ distance: near ? 2 : 12, duration: near ? 3 : 15 });
     }
     return Response.json({
       features: [{ geometry: { coordinates: [2.35, 48.85] }, properties: { label: "Paris" } }],
@@ -88,6 +102,7 @@ describe("POST /api/nearby", () => {
 
     const priceUrl = decodeURIComponent(String(fetcher.mock.calls[0]![0]));
     expect(priceUrl).toContain("POINT(2.35+48.86)");
+    expect(priceUrl).not.toContain("48.8566");
   });
 
   it.each([
@@ -97,6 +112,64 @@ describe("POST /api/nearby", () => {
     ["an unknown field", { ...search, admin: true }],
   ])("rejects %s", async (_label, body) => {
     const response = await post("/api/nearby", body);
+
+    expect(response.status).toBe(400);
+  });
+});
+
+describe("nearby options", () => {
+  it("drops stations the car cannot reach", async () => {
+    const response = await post("/api/nearby", { ...search, rangeKm: 5 });
+
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toEqual(["1"]);
+  });
+
+  it("ranks the near station first when time has a value", async () => {
+    const response = await post("/api/nearby", { ...search, hourlyValue: 20 });
+
+    expect(response.body.stations[0]).toMatchObject({ id: "1", extraMin: 6, timeCost: 2 });
+  });
+});
+
+describe("POST /api/route", () => {
+  const trip = {
+    ...origin,
+    destination,
+    corridorKm: 3,
+    fuel: "gazole",
+    consumption: 6,
+    liters: 40,
+  };
+
+  it("counts only the detour", async () => {
+    const response = await post("/api/route", trip);
+
+    expect(response.status).toBe(200);
+    expect(response.body.route).toMatchObject({ distanceKm: 20, durationMin: 24 });
+    expect(response.body.route.path).toHaveLength(2);
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toEqual(["2", "1"]);
+    // Far station: 12 km there + 18 km onwards - 20 km direct.
+    expect(response.body.stations[0]).toMatchObject({ extraKm: 10, distanceKm: 12 });
+    expect(response.body.stations[1]).toMatchObject({ extraKm: 1 });
+  });
+
+  it("answers 502 when the route itself cannot be computed", async () => {
+    const app = createApp({ fetcher: fakeFetch({ routing: false }) as Fetch });
+
+    expect((await post("/api/route", trip, app)).status).toBe(502);
+  });
+
+  it("refuses very long trips", async () => {
+    const response = await post("/api/route", {
+      ...trip,
+      destination: { latitude: 43.3, longitude: 5.37 },
+    });
+
+    expect(response.status).toBe(422);
+  });
+
+  it("rejects extra fields in the destination", async () => {
+    const response = await post("/api/route", { ...trip, destination: { ...destination, x: 1 } });
 
     expect(response.status).toBe(400);
   });
