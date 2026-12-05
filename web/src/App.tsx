@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { findNearby, FUELS, type Fuel, type Station } from "./api";
 import { LocationPicker, type Origin } from "./components/LocationPicker";
 import { StationList } from "./components/StationList";
+import { StationMap } from "./components/StationMap";
 import { loadSettings, saveSettings } from "./settings";
 
 const MAX_LOG_LINES = 50;
@@ -91,6 +92,7 @@ export function App() {
       </form>
 
       <p role="status">{message}</p>
+      {origin && <StationMap origin={origin} stations={stations} />}
       <StationList stations={stations} />
 
       <details>

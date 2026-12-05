@@ -36,3 +36,29 @@ select {
 li {
   margin-bottom: 1rem;
 }
+
+.map {
+  height: 22rem;
+  border-radius: 0.5rem;
+  /* Keeps Leaflet layers from covering the rest of the page. */
+  isolation: isolate;
+}
+
+.station-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #4b5563;
+  border-radius: 1rem;
+  background: #fff;
+  color: #111;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.station-pin.best {
+  border-color: #fff;
+  background: #14532d;
+  color: #fff;
+}

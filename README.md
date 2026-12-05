@@ -70,6 +70,8 @@ Vérifier que ces services répondent : `npm run check:apis -w backend`.
 
 La position n'est ni stockée ni journalisée. Elle est envoyée à l'IGN pour les
 distances ; le service des prix ne reçoit qu'un point arrondi à environ 1 km.
+La carte charge les fonds « Plan IGN » directement depuis l'appareil : l'IGN voit
+l'adresse IP et la zone affichée.
 
 ## Journaux
 

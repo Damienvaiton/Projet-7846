@@ -3,7 +3,14 @@ import { defineConfig, type Plugin } from "vite";
 import mkcert from "vite-plugin-mkcert";
 import { VitePWA } from "vite-plugin-pwa";
 
-const csp = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+// data.geopf.fr: IGN map tiles. data: is used by Leaflet for empty tiles.
+const csp = [
+  "default-src 'self'",
+  "img-src 'self' data: https://data.geopf.fr",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
 
 const securityHeaders = {
   "X-Content-Type-Options": "nosniff",

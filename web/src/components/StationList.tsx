@@ -1,12 +1,9 @@
 import type { Station } from "../api";
-
-const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
-const price = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 3 });
-const km = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+import { formatEuros, formatKm, formatPricePerLiter } from "../format";
 
 function savingsText(savings: number) {
-  if (savings > 0) return `${euros.format(savings)} économisés par rapport à la plus proche`;
-  if (savings < 0) return `${euros.format(-savings)} de plus que la plus proche`;
+  if (savings > 0) return `${formatEuros(savings)} économisés par rapport à la plus proche`;
+  if (savings < 0) return `${formatEuros(-savings)} de plus que la plus proche`;
   return "Même coût que la plus proche";
 }
 
@@ -19,10 +16,10 @@ export function StationList({ stations }: { stations: Station[] }) {
             {s.address}, {s.postalCode} {s.city}
           </strong>
           <div>
-            Coût réel : <strong>{euros.format(s.totalCost)}</strong> ({price.format(s.pricePerLiter)} €/L)
+            Coût réel : <strong>{formatEuros(s.totalCost)}</strong> ({formatPricePerLiter(s.pricePerLiter)})
           </div>
           <div>
-            {km.format(s.distanceKm)} km{s.distanceSource === "estimate" && " (estimation)"}
+            {formatKm(s.distanceKm)}{s.distanceSource === "estimate" && " (estimation)"}
           </div>
           <div>{savingsText(s.savings)}</div>
           {s.priceUpdatedAt && (
