@@ -43,8 +43,18 @@ La géolocalisation et l'installation de la PWA demandent le HTTPS.
 Ne jamais partager `rootCA-key.pem`. Utiliser ce mode seulement sur un réseau de
 confiance, et retirer le certificat du téléphone après le développement.
 
-Pour tester l'installation (service worker) :
-`npm run build`, puis `npm run preview:phone -w web`.
+## Installer l'application
+
+L'installation n'est pas possible avec `dev:phone` : il faut la version construite.
+
+1. `npm run dev:backend`, puis `npm run app:phone` (certificat installé, voir
+   ci-dessus).
+2. Ouvrir l'adresse « Network » (port 4173) sur le téléphone.
+3. Android : bouton « Installer l'application ». iPhone (Safari) : Partager, puis
+   « Sur l'écran d'accueil ».
+
+Tant que l'application n'est pas hébergée, elle ne fonctionne que si le PC est
+allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse IP.
 
 ## API
 

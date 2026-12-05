@@ -13,6 +13,7 @@
     "dev:backend": "npm run dev -w backend",
     "dev:web": "npm run dev -w web",
     "dev:phone": "npm run dev:phone -w web",
+    "app:phone": "npm run build && npm run preview:phone -w web",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces",

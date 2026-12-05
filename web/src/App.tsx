@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { findNearby, FUELS, type Fuel, type Station } from "./api";
+import { InstallButton } from "./components/InstallButton";
 import { LocationPicker, type Origin } from "./components/LocationPicker";
 import { StationList } from "./components/StationList";
 import { StationMap } from "./components/StationMap";
@@ -58,6 +59,7 @@ export function App() {
   return (
     <main>
       <h1>Plein rentable</h1>
+      <InstallButton />
       <LocationPicker origin={origin} onChange={changeOrigin} log={log} />
 
       <form onSubmit={search}>
