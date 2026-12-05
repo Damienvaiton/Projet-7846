@@ -25,6 +25,8 @@ Node.js 22.19 ou plus récent (Node 22, 24 ou 26+).
     npm run dev:web       # terminal 2, http://localhost:5173
 
 Vérifications : `npm run typecheck`, `npm test`, `npm run build`, `npm run audit`.
+La CI GitHub Actions les relance à chaque push sur `main`, à chaque pull request
+et chaque lundi.
 
 ## Tester sur le téléphone
 
