@@ -61,9 +61,21 @@ Node.js 22.19 ou plus récent (Node 22, 24 ou 26+).
     npm run dev:backend   # terminal 1, http://127.0.0.1:3000
     npm run dev:web       # terminal 2, http://localhost:5173
 
-Vérifications : `npm run typecheck`, `npm test`, `npm run build`, `npm run audit`.
-La CI GitHub Actions les relance à chaque push sur `main`, à chaque pull request
-et chaque lundi.
+Vérifications : `npm run lint`, `npm run typecheck`, `npm run test:coverage`,
+`npm run build`, `npm run audit`, et `npm run test:e2e` (Google Chrome installé ;
+ports 3000 et 4173 libres).
+
+## Intégration continue
+
+| Workflow      | Quand                       | Contrôles                                                           |
+| ------------- | --------------------------- | ------------------------------------------------------------------- |
+| `CI`          | push, pull request, lundi   | audit et signatures npm, lint, types, tests avec seuils de couverture, build (Node 22, 24, 26), tests dans Chrome, format des commits |
+| `Security`    | push, pull request, lundi   | CodeQL (code et workflows), zizmor, nouvelles dépendances (pull request) |
+| `Public APIs` | à la main, lundi            | les vrais services répondent dans le format attendu                 |
+
+Les actions sont épinglées à un commit précis et chaque tâche n'a que les droits
+nécessaires. Les tests dans Chrome utilisent de faux services : rien ne sort de la
+machine.
 
 ## Tester sur le téléphone
 

@@ -8,8 +8,7 @@ on:
     # Weekly run to catch newly published vulnerabilities.
     - cron: "23 5 * * 1"
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,12 +16,15 @@ concurrency:
 
 jobs:
   check:
+    name: Tests (Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     steps:
       # Actions are pinned to a full commit SHA: tags can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,6 +38,45 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm audit signatures
       - run: npm run audit
+      - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # Fails when the coverage drops under the thresholds.
+      - run: npm run test:coverage
       - run: npm run build
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # Uses the Chrome already on the runner; public services are faked.
+      - run: npm run test:e2e
+
+  commits:
+    name: Commit messages
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check Conventional Commits
+        # Passed as variables: event values are never pasted into the script.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: sh scripts/check-commits.sh "$BASE" "$HEAD"
