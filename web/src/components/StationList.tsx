@@ -15,9 +15,10 @@ interface Props {
   stations: Station[];
   mode: "nearby" | "route";
   destination: Point | null;
+  avoidHighways: boolean;
 }
 
-export function StationList({ stations, mode, destination }: Props) {
+export function StationList({ stations, mode, destination, avoidHighways }: Props) {
   const reference = referenceStation(stations);
 
   return (
@@ -39,7 +40,7 @@ export function StationList({ stations, mode, destination }: Props) {
             {s.priceUpdatedAt && (
               <p>Prix du {formatDate(s.priceUpdatedAt)}</p>
             )}
-            <DirectionsLink station={s} destination={destination} />
+            <DirectionsLink station={s} destination={destination} avoidHighways={avoidHighways} />
           </div>
           <div className="figures">
             <strong>{formatPrice(s.pricePerLiter)}</strong>

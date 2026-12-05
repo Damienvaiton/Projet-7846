@@ -261,6 +261,77 @@ describe("POST /api/plan", () => {
   });
 });
 
+describe("without motorways", () => {
+  /** The cheapest station, but on a motorway area. */
+  const motorway = { ...record(9, 48.874, 1.2), pop: "A" };
+  const stations = [...records, motorway];
+
+  const ban = JSON.stringify({
+    constraintType: "banned",
+    key: "wayType",
+    operator: "=",
+    value: "autoroute",
+  });
+  const routingCalls = (fetcher: ReturnType<typeof fakeFetch>) =>
+    fetcher.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith("/itineraire"));
+  const trip = { ...origin, destination, fuel: "gazole", consumption: 6, liters: 40, corridorKm: 3 };
+
+  it("bans them from every route and skips their stations", async () => {
+    const fetcher = fakeFetch({ stations });
+    const app = createApp({ fetcher: fetcher as Fetch });
+    const response = await post("/api/route", { ...trip, avoidHighways: true }, app);
+
+    expect(response.status).toBe(200);
+    expect(response.body.stations.map((s: { id: string }) => s.id)).not.toContain("9");
+    const calls = routingCalls(fetcher);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const url of calls) expect(url.searchParams.get("constraints")).toBe(ban);
+  });
+
+  it("keeps them by default", async () => {
+    const fetcher = fakeFetch({ stations });
+    const app = createApp({ fetcher: fetcher as Fetch });
+    const response = await post("/api/route", trip, app);
+
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toContain("9");
+    expect(response.body.route.highways).toEqual([]);
+    for (const url of routingCalls(fetcher)) expect(url.searchParams.has("constraints")).toBe(false);
+  });
+
+  it("applies to searches around too", async () => {
+    const fetcher = fakeFetch({ stations });
+    const app = createApp({ fetcher: fetcher as Fetch });
+    const response = await post("/api/nearby", { ...search, avoidHighways: true }, app);
+
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toEqual(["2", "1"]);
+    for (const url of routingCalls(fetcher)) expect(url.searchParams.get("constraints")).toBe(ban);
+  });
+
+  it("names the motorways the service still takes", async () => {
+    const step = (distance: number, number: string) => ({
+      distance,
+      attributes: { name: { cpx_numero: number } },
+    });
+    const normal = fakeFetch();
+    const fetcher = (async (input: URL) => {
+      const response = await normal(input);
+      if (input.searchParams.get("getSteps") !== "true") return response;
+      const steps = [step(3, "A6;E15"), step(0.4, "A86"), step(5, "N7"), step(2, "A6")];
+      return Response.json({ ...(await response.json()), portions: [{ steps }] });
+    }) as Fetch;
+    const response = await post(
+      "/api/route",
+      { ...trip, avoidHighways: true },
+      createApp({ fetcher }),
+    );
+
+    // A86 for 400 m is only a junction.
+    expect(response.body.route.highways).toEqual(["A6"]);
+  });
+});
+
 describe("POST /api/vehicles", () => {
   const cars = vi.fn(async () => Response.json({ results: [] })) as unknown as Fetch;
 

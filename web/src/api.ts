@@ -48,6 +48,8 @@ export interface Trip {
   distanceKm: number;
   durationMin: number;
   path: [number, number][];
+  /** Motorways still taken although they were to be avoided. */
+  highways: string[];
 }
 
 export interface Stop extends StationPlace {
@@ -86,6 +88,7 @@ export interface PlanRequest {
   tank: number;
   startLiters: number;
   hourlyValue: number;
+  avoidHighways: boolean;
 }
 
 export interface CarModel {
@@ -103,6 +106,7 @@ export interface Refill {
   liters: number;
   hourlyValue: number;
   rangeKm: number;
+  avoidHighways: boolean;
 }
 
 const messages: Record<number, string> = {

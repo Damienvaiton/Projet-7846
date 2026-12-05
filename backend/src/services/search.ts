@@ -17,6 +17,7 @@ export interface SearchOptions extends Required<Options> {
   fuel: Fuel;
   /** Distance the car can still drive, in km. */
   rangeKm?: number | undefined;
+  avoidHighways?: boolean | undefined;
 }
 
 export type Found = PricedStation &
@@ -39,6 +40,7 @@ export interface PlanOptions {
   tank: number;
   startLiters: number;
   hourlyValue: number;
+  avoidHighways?: boolean | undefined;
 }
 
 /** A station out of stock, with how far it is from the origin, in km. */
@@ -46,6 +48,10 @@ export type OutOfStock = Shortage & { distanceKm: number };
 
 const closestFirst = (shortages: OutOfStock[]) =>
   shortages.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, MAX_SHORTAGES);
+
+/** Without motorways, their service areas cannot be reached. */
+const reachableBy = <T extends { onHighway: boolean }>(items: T[], avoidHighways: boolean) =>
+  avoidHighways ? items.filter((s) => !s.onHighway) : items;
 
 export class TripTooLongError extends Error {
   readonly status = 422;
@@ -97,14 +103,15 @@ export function createSearch(
     radiusKm: number,
     options: SearchOptions,
   ): Promise<{ stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
+    const avoidHighways = options.avoidHighways ?? false;
     // 1 km margin for the rounding of the center, then exact filtering here.
     const prices = await findPrices([origin], radiusKm + 1, options.fuel);
     const outOfStock = closestFirst(
-      prices.shortages
+      reachableBy(prices.shortages, avoidHighways)
         .filter((s) => haversineKm(origin, s) <= radiusKm)
         .map((s) => ({ ...s, distanceKm: estimateRoadKm(origin, s) })),
     );
-    const estimated = prices.stations
+    const estimated = reachableBy(prices.stations, avoidHighways)
       .filter((s) => haversineKm(origin, s) <= radiusKm)
       .map((s): Found => {
         const distanceKm = estimateRoadKm(origin, s);
@@ -118,7 +125,7 @@ export function createSearch(
       });
 
     const stations = await rankMeasured(estimated, options, 8, async (station) => {
-      const { distanceKm, durationMin } = await route(origin, station);
+      const { distanceKm, durationMin } = await route(origin, station, { avoidHighways });
       return {
         ...station,
         distanceKm,
@@ -131,8 +138,17 @@ export function createSearch(
   }
 
   /** Real detour through a station, compared with the direct route. */
-  async function detour(origin: Point, station: Point, destination: Point, base: Route) {
-    const [there, onwards] = await Promise.all([route(origin, station), route(station, destination)]);
+  async function detour(
+    origin: Point,
+    station: Point,
+    destination: Point,
+    base: Route,
+    avoidHighways: boolean,
+  ) {
+    const [there, onwards] = await Promise.all([
+      route(origin, station, { avoidHighways }),
+      route(station, destination, { avoidHighways }),
+    ]);
     return {
       distanceKm: there.distanceKm,
       extraKm: Math.max(0, there.distanceKm + onwards.distanceKm - base.distanceKm),
@@ -149,11 +165,11 @@ export function createSearch(
     origin: Point,
     destination: Point,
     corridorKm: number,
-    fuel: Fuel,
+    { fuel, avoidHighways }: { fuel: Fuel; avoidHighways: boolean },
     { maxKm, minStepKm, maxCircles }: { maxKm: number; minStepKm: number; maxCircles: number },
   ) {
     if (haversineKm(origin, destination) > maxKm) throw new TripTooLongError("trip too long");
-    const base = await route(origin, destination, true);
+    const base = await route(origin, destination, { withPath: true, avoidHighways });
 
     // Circles large enough to cover the whole corridor.
     const step = Math.max(minStepKm, base.distanceKm / maxCircles);
@@ -174,8 +190,8 @@ export function createSearch(
 
     return {
       base,
-      stations: within(prices.stations),
-      outOfStock: within(prices.shortages).map(({ item, alongKm }) => ({
+      stations: within(reachableBy(prices.stations, avoidHighways)),
+      outOfStock: within(reachableBy(prices.shortages, avoidHighways)).map(({ item, alongKm }) => ({
         ...item,
         distanceKm: alongKm,
       })),
@@ -189,11 +205,14 @@ export function createSearch(
     corridorKm: number,
     options: SearchOptions,
   ): Promise<{ route: Route; stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
-    const found = await corridor(origin, destination, corridorKm, options.fuel, {
-      maxKm: MAX_ROUTE_KM,
-      minStepKm: 5,
-      maxCircles: 30,
-    });
+    const { fuel, avoidHighways = false } = options;
+    const found = await corridor(
+      origin,
+      destination,
+      corridorKm,
+      { fuel, avoidHighways },
+      { maxKm: MAX_ROUTE_KM, minStepKm: 5, maxCircles: 30 },
+    );
     const estimated = found.stations.map(
       ({ item, extraKm }): Found => ({
         ...item,
@@ -206,7 +225,7 @@ export function createSearch(
 
     const stations = await rankMeasured(estimated, options, 6, async (station) => ({
       ...station,
-      ...(await detour(origin, station, destination, found.base)),
+      ...(await detour(origin, station, destination, found.base, avoidHighways)),
     }));
     return { route: found.base, stations, outOfStock: closestFirst(found.outOfStock) };
   }
@@ -216,13 +235,15 @@ export function createSearch(
     origin: Point,
     destination: Point,
     corridorKm: number,
-    { fuel, ...car }: PlanOptions,
+    { fuel, avoidHighways = false, ...car }: PlanOptions,
   ) {
-    const found = await corridor(origin, destination, corridorKm, fuel, {
-      maxKm: MAX_PLAN_KM,
-      minStepKm: 20,
-      maxCircles: 60,
-    });
+    const found = await corridor(
+      origin,
+      destination,
+      corridorKm,
+      { fuel, avoidHighways },
+      { maxKm: MAX_PLAN_KM, minStepKm: 20, maxCircles: 60 },
+    );
     let candidates = found.stations.map(
       ({ item, alongKm, extraKm }): PricedStation & PlanStation & Pick<Found, "distanceSource"> => ({
         ...item,
@@ -266,7 +287,8 @@ export function createSearch(
         pending.map(async (station) => {
           tried.add(station.id);
           try {
-            measured.set(station.id, await detour(origin, station, destination, found.base));
+            const real = await detour(origin, station, destination, found.base, avoidHighways);
+            measured.set(station.id, real);
           } catch (error) {
             onRoutingFailure(error instanceof Error ? error.message : "unknown");
           }

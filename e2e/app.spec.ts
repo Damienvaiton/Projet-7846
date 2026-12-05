@@ -50,6 +50,22 @@ test("plans the stops of a long trip", async ({ page }) => {
   expect(await noSidewaysScroll(page)).toBe(true);
 });
 
+test("remembers to stay off motorways, up to the directions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Long trajet").click();
+  await page.getByLabel("Sans autoroute").check();
+  await page.reload();
+  await expect(page.getByLabel("Sans autoroute")).toBeChecked();
+
+  await chooseAddress(page, "Départ", "Paris");
+  await chooseAddress(page, "Arrivée", "Lyon");
+  await page.getByRole("button", { name: "Préparer mes pleins" }).click();
+
+  await expect(page.getByText("Trajet calculé sans autoroute.")).toBeVisible();
+  const trip = page.getByRole("link", { name: /Ouvrir le trajet/ });
+  await expect(trip).toHaveAttribute("href", /avoid=highways/);
+});
+
 test("fills the vehicle from the catalogue, then from a real measure", async ({ page }) => {
   await page.goto("/");
   await page.getByText("Modifier mes véhicules").click();

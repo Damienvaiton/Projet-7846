@@ -23,6 +23,8 @@ export interface StationPlace extends Point {
   address: string;
   postalCode: string;
   city: string;
+  /** Only reachable from a motorway. */
+  onHighway: boolean;
 }
 
 export interface PricedStation extends StationPlace {
@@ -73,6 +75,8 @@ function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): 
     address: adresse,
     postalCode: cp,
     city: ville,
+    // "pop" is "A" for a motorway area, "R" for any other road.
+    onHighway: text(record.pop)?.toUpperCase() === "A",
     latitude: geom.lat,
     longitude: geom.lon,
   };

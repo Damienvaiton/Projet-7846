@@ -10,6 +10,7 @@ import {
   type Station,
   type Trip,
 } from "./api";
+import { HighwayNotice } from "./components/HighwayNotice";
 import { InstallButton } from "./components/InstallButton";
 import { OutOfStockNotice } from "./components/OutOfStockNotice";
 import { PlanSteps, PlanSummary } from "./components/PlanResults";
@@ -34,6 +35,7 @@ type Results = {
   outOfStock: OutOfStock[];
   /** Label of the searched fuel. */
   fuel: string;
+  avoidHighways: boolean;
 } & (
   | { mode: "nearby"; stations: Station[]; destination: null; liters: number }
   | { mode: "route"; stations: Station[]; destination: Place; liters: number; trip: Trip }
@@ -41,7 +43,7 @@ type Results = {
 );
 
 function ResultsView({ results }: { results: Results }) {
-  const { origin, destination, outOfStock, fuel } = results;
+  const { origin, destination, outOfStock, fuel, avoidHighways } = results;
   // Stable between renders, so that the map is not reframed each time.
   const pins = useMemo(() => {
     const main =
@@ -52,22 +54,24 @@ function ResultsView({ results }: { results: Results }) {
           : [];
     return [...main, ...emptyPins(results.outOfStock, results.fuel)];
   }, [results]);
-  const path =
-    results.mode === "plan"
-      ? results.plan.route.path
-      : results.mode === "route"
-        ? results.trip.path
-        : undefined;
+  const trip =
+    results.mode === "plan" ? results.plan.route : results.mode === "route" ? results.trip : null;
   const notice = (
-    <OutOfStockNotice stations={outOfStock} fuel={fuel} alongRoute={results.mode !== "nearby"} />
+    <>
+      {avoidHighways && trip && <HighwayNotice highways={trip.highways} />}
+      <OutOfStockNotice stations={outOfStock} fuel={fuel} alongRoute={results.mode !== "nearby"} />
+    </>
   );
-  const map = <StationMap origin={origin} destination={destination} path={path} pins={pins} />;
+  const map = (
+    <StationMap origin={origin} destination={destination} path={trip?.path} pins={pins} />
+  );
 
   if (results.mode === "plan") {
     const props = {
       plan: results.plan,
       destination: results.destination,
       startLiters: results.startLiters,
+      avoidHighways,
     };
     return (
       <>
@@ -83,11 +87,22 @@ function ResultsView({ results }: { results: Results }) {
   return (
     <>
       {stations.length > 0 && (
-        <Verdict stations={stations} mode={mode} liters={liters} destination={destination} />
+        <Verdict
+          stations={stations}
+          mode={mode}
+          liters={liters}
+          destination={destination}
+          avoidHighways={avoidHighways}
+        />
       )}
       {notice}
       {map}
-      <StationList stations={stations} mode={mode} destination={destination} />
+      <StationList
+        stations={stations}
+        mode={mode}
+        destination={destination}
+        avoidHighways={avoidHighways}
+      />
     </>
   );
 }
@@ -117,7 +132,7 @@ export function App() {
       setMessage("Complète ton véhicule : consommation (1 à 50) et réservoir (3 à 200 L).");
       return;
     }
-    const { mode, hourlyValue, radiusKm, corridorKm } = settings;
+    const { mode, hourlyValue, radiusKm, corridorKm, avoidHighways } = settings;
     if (hourlyValue < 0 || hourlyValue > 200) {
       setMessage("La valeur de ton temps doit être entre 0 et 200 € par heure.");
       return;
@@ -132,8 +147,9 @@ export function App() {
       liters,
       hourlyValue,
       rangeKm: Math.max(1, remainingKm(vehicle, level)),
+      avoidHighways,
     };
-    const common = { origin, fuel: FUELS[vehicle.fuel] };
+    const common = { origin, fuel: FUELS[vehicle.fuel], avoidHighways };
 
     setBusy(true);
     setMessage("");
@@ -146,7 +162,7 @@ export function App() {
         const plan = await findPlan(
           origin,
           destination!,
-          { fuel, consumption, tank, startLiters, hourlyValue },
+          { fuel, consumption, tank, startLiters, hourlyValue, avoidHighways },
           corridorKm,
         );
         const { outOfStock } = plan;

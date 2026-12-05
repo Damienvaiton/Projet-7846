@@ -81,3 +81,11 @@ describe("real consumption", () => {
     });
   });
 });
+
+describe("motorway preference", () => {
+  it("is remembered, and off unless chosen", () => {
+    expect(parseSettings(JSON.stringify({ avoidHighways: true })).avoidHighways).toBe(true);
+    expect(parseSettings(JSON.stringify({ avoidHighways: "yes" })).avoidHighways).toBe(false);
+    expect(parseSettings(null).avoidHighways).toBe(false);
+  });
+});

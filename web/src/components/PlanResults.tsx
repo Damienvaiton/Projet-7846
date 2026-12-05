@@ -6,6 +6,7 @@ interface Props {
   plan: RefuelPlan;
   destination: Place;
   startLiters: number;
+  avoidHighways: boolean;
 }
 
 function title(plan: RefuelPlan) {
@@ -15,7 +16,7 @@ function title(plan: RefuelPlan) {
 }
 
 /** The summary of the trip, styled like the other station price signs. */
-export function PlanSummary({ plan, destination }: Props) {
+export function PlanSummary({ plan, destination, avoidHighways }: Props) {
   return (
     <section className="totem" aria-label="Plan de pleins">
       <h2>{title(plan)}</h2>
@@ -50,7 +51,7 @@ export function PlanSummary({ plan, destination }: Props) {
       {plan.feasible && (
         <a
           className="totem-go"
-          href={tripUrl(plan.stops, destination)}
+          href={tripUrl(plan.stops, destination, avoidHighways)}
           target="_blank"
           rel="noreferrer"
         >
@@ -62,7 +63,7 @@ export function PlanSummary({ plan, destination }: Props) {
 }
 
 /** The trip from start to end, one line per stop, in driving order. */
-export function PlanSteps({ plan, destination, startLiters }: Props) {
+export function PlanSteps({ plan, destination, startLiters, avoidHighways }: Props) {
   if (!plan.feasible) return null;
 
   return (
@@ -94,7 +95,11 @@ export function PlanSteps({ plan, destination, startLiters }: Props) {
               Réservoir : {formatLiters(stop.arrivalLiters)} à l'arrivée à la pompe,{" "}
               {formatLiters(stop.departureLiters)} en repartant
             </p>
-            <a href={directionsUrl(stop)} target="_blank" rel="noreferrer">
+            <a
+              href={directionsUrl(stop, null, avoidHighways)}
+              target="_blank"
+              rel="noreferrer"
+            >
               Y aller
             </a>
           </li>

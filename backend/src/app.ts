@@ -17,7 +17,11 @@ const point = {
   longitude: z.number().min(-180).max(180),
 };
 
+/** How the driver wants to drive. */
+const driving = { avoidHighways: z.boolean().default(false) };
+
 const refill = {
+  ...driving,
   fuel: z.enum(FUELS),
   consumption: z.number().positive().max(50),
   liters: z.number().positive().max(200),
@@ -42,6 +46,7 @@ const routeRequest = z.strictObject({
 const planRequest = z
   .strictObject({
     ...point,
+    ...driving,
     destination: z.strictObject(point),
     corridorKm: z.number().int().min(1).max(10),
     fuel: z.enum(FUELS),
@@ -99,6 +104,7 @@ const routeResponse = (route: Route) => ({
   distanceKm: round2(route.distanceKm),
   durationMin: Math.round(route.durationMin),
   path: simplify(route.path),
+  highways: route.highways,
 });
 
 const shortageResponse = (s: OutOfStock) => ({ ...s, distanceKm: round2(s.distanceKm) });

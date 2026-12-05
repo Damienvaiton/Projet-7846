@@ -28,6 +28,8 @@ export interface Settings {
   corridorKm: number;
   /** EUR per hour, 0 to ignore time. */
   hourlyValue: number;
+  /** Routes, stations and directions without motorways. */
+  avoidHighways: boolean;
 }
 
 const KEY = "settings-v2";
@@ -51,6 +53,7 @@ export const defaultSettings: Settings = {
   radiusKm: 10,
   corridorKm: 3,
   hourlyValue: 0,
+  avoidHighways: false,
 };
 
 const within = (value: unknown, min: number, max: number): value is number =>
@@ -116,6 +119,7 @@ export function parseSettings(raw: string | null): Settings {
     radiusKm: pick("radiusKm", 1, 30),
     corridorKm: pick("corridorKm", 1, 10),
     hourlyValue: pick("hourlyValue", 0, 200),
+    avoidHighways: saved.avoidHighways === true,
   };
 }
 

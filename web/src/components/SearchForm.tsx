@@ -80,6 +80,14 @@ export function SearchForm(props: Props) {
             }
           />
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.avoidHighways}
+            onChange={(e) => onSettings({ ...settings, avoidHighways: e.target.checked })}
+          />
+          Sans autoroute
+        </label>
       </section>
 
       <section className="panel">

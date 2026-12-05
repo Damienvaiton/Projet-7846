@@ -16,12 +16,63 @@ const answer = z.object({
     .object({ coordinates: z.array(z.tuple([z.number(), z.number()]).rest(z.number())) })
     .optional()
     .catch(undefined),
+  portions: z.unknown().optional(),
 });
+
+/** Bans motorways from the computation (Géoplateforme "constraints" parameter). */
+const NO_HIGHWAY = JSON.stringify({
+  constraintType: "banned",
+  key: "wayType",
+  operator: "=",
+  value: "autoroute",
+});
+
+const roadSteps = z.array(
+  z.object({
+    steps: z.array(
+      z.object({
+        distance: z.coerce.number().catch(0),
+        attributes: z
+          .object({ name: z.record(z.string(), z.unknown()) })
+          .optional()
+          .catch(undefined),
+      }),
+    ),
+  }),
+);
+
+/** Motorway numbers (A6, A86…) taken for at least a kilometre. */
+function highwaysOf(portions: unknown): string[] {
+  const parsed = roadSteps.safeParse(portions);
+  if (!parsed.success) return [];
+
+  const km = new Map<string, number>();
+  for (const step of parsed.data.flatMap((portion) => portion.steps)) {
+    const name = step.attributes?.name;
+    if (!name) continue;
+    const numbers = [name.cpx_numero, name.nom_1_gauche, name.nom_1_droite]
+      .flatMap((value) => (typeof value === "string" ? value.split(/[;,/ ]+/) : []))
+      .filter((value) => /^A\d{1,3}[a-z]?$/i.test(value))
+      .map((value) => value.toUpperCase());
+    for (const number of new Set(numbers)) km.set(number, (km.get(number) ?? 0) + step.distance);
+  }
+  return [...km].filter(([, length]) => length >= 1).map(([number]) => number);
+}
 
 export interface Route {
   distanceKm: number;
   durationMin: number;
   path: Point[];
+  /** Motorways taken, only listed when the steps were asked for. */
+  highways: string[];
+}
+
+export interface RouteRequest {
+  /** Keeps the geometry. */
+  withPath?: boolean;
+  avoidHighways?: boolean;
+  /** Names the motorways taken; by default to check that they were avoided. */
+  listHighways?: boolean;
 }
 
 export function createRouting(
@@ -36,9 +87,15 @@ export function createRouting(
   let waiting = 0;
 
   /** One-way driving route. `path` is only kept when asked for. */
-  return async function route(from: Point, to: Point, withPath = false): Promise<Route> {
+  return async function route(
+    from: Point,
+    to: Point,
+    { withPath = false, avoidHighways = false, listHighways }: RouteRequest = {},
+  ): Promise<Route> {
+    // Steps are heavy: only for a drawn route that has to be checked.
+    const withSteps = listHighways ?? (withPath && avoidHighways);
     const coordinates = (p: Point) => `${p.longitude.toFixed(4)},${p.latitude.toFixed(4)}`;
-    const key = `${coordinates(from)};${coordinates(to)};${withPath}`;
+    const key = [coordinates(from), coordinates(to), withPath, avoidHighways, withSteps].join(";");
     const cached = cache.get(key);
     if (cached) return cached;
 
@@ -57,20 +114,26 @@ export function createRouting(
         end: coordinates(to),
         distanceUnit: "kilometer",
         timeUnit: "minute",
-        getSteps: "false",
+        getSteps: String(withSteps),
+        ...(avoidHighways && { profile: "car", optimization: "fastest", constraints: NO_HIGHWAY }),
       }).toString();
 
       // A long route with its geometry takes longer to answer.
-      const timeoutMs = withPath ? 10_000 : 6_000;
+      const timeoutMs = withSteps ? 15_000 : withPath ? 10_000 : 6_000;
       const parsed = answer.safeParse(await getJson(fetcher, url, timeoutMs));
       if (!parsed.success) throw new UpstreamError("routing: unexpected format");
-      const { distance, duration, geometry } = parsed.data;
+      const { distance, duration, geometry, portions } = parsed.data;
       const path = withPath
         ? (geometry?.coordinates ?? []).map(([longitude, latitude]) => ({ latitude, longitude }))
         : [];
       if (withPath && path.length < 2) throw new UpstreamError("routing: no geometry");
 
-      const result = { distanceKm: distance, durationMin: duration ?? estimateMinutes(distance), path };
+      const result = {
+        distanceKm: distance,
+        durationMin: duration ?? estimateMinutes(distance),
+        path,
+        highways: withSteps ? highwaysOf(portions) : [],
+      };
       cache.set(key, result);
       return result;
     } finally {

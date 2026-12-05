@@ -32,6 +32,17 @@ d'achat le plus bas :
 
 Les niveaux sont calculés au demi-litre, consommation arrondie vers le haut.
 
+## Sans autoroute
+
+La case « Sans autoroute », mémorisée sur l'appareil, s'applique aux trois recherches :
+
+- les itinéraires et les détours sont calculés en interdisant les autoroutes à l'IGN ;
+- les stations des aires d'autoroute sont écartées ;
+- les liens Google Maps demandent aussi de les éviter.
+
+Si le service d'itinéraire emprunte tout de même une autoroute sur au moins 1 km, son
+numéro est affiché. Les péages hors autoroute ne sont pas évités.
+
 ## Ruptures
 
 Une station en rupture temporaire du carburant cherché est écartée du classement et
@@ -123,6 +134,7 @@ Limites par minute et par appareil : 20 recherches de stations ou plans (par rou
   `liters`, et en option `hourlyValue`, `rangeKm`.
 - Véhicule (plan) : `fuel`, `consumption`, `tank`, `startLiters`, et en option
   `hourlyValue`.
+- Les trois recherches acceptent `avoidHighways` (`false` par défaut).
 - Trajet : 400 km à vol d'oiseau au maximum, 1 000 km pour un plan.
 
 ## Données

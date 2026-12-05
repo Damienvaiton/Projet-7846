@@ -5,14 +5,15 @@ interface Props {
   station: Point;
   /** End of the trip: the station then becomes a stop on the way. */
   destination?: Point | null;
+  avoidHighways: boolean;
   className?: string;
 }
 
-export function DirectionsLink({ station, destination, className }: Props) {
+export function DirectionsLink({ station, destination, avoidHighways, className }: Props) {
   return (
     <a
       className={className}
-      href={directionsUrl(station, destination)}
+      href={directionsUrl(station, destination, avoidHighways)}
       target="_blank"
       rel="noreferrer"
     >

@@ -48,3 +48,14 @@ describe("tripUrl", () => {
     expect(url.searchParams.get("waypoints")).toBe("1,2|3,4");
   });
 });
+
+describe("without motorways", () => {
+  const station = { latitude: 1, longitude: 2 };
+  const avoid = (url: string) => new URL(url).searchParams.get("avoid");
+
+  it("asks the directions to avoid them", () => {
+    expect(avoid(directionsUrl(station, null, true))).toBe("highways");
+    expect(avoid(tripUrl([station], station, true))).toBe("highways");
+    expect(avoid(directionsUrl(station))).toBeNull();
+  });
+});

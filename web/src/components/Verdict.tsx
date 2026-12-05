@@ -8,10 +8,11 @@ interface Props {
   mode: "nearby" | "route";
   liters: number;
   destination: Point | null;
+  avoidHighways: boolean;
 }
 
 /** The answer, styled after a station price sign. */
-export function Verdict({ stations, mode, liters, destination }: Props) {
+export function Verdict({ stations, mode, liters, destination, avoidHighways }: Props) {
   const best = stations[0]!;
   const reference = referenceStation(stations)!;
   const stay = best.id === reference.id;
@@ -51,7 +52,12 @@ export function Verdict({ stations, mode, liters, destination }: Props) {
       </dl>
       {!stay && threshold && <p>{threshold}</p>}
       {best.distanceSource === "estimate" && <p>Distance estimée, itinéraire indisponible.</p>}
-      <DirectionsLink station={best} destination={destination} className="totem-go" />
+      <DirectionsLink
+        station={best}
+        destination={destination}
+        avoidHighways={avoidHighways}
+        className="totem-go"
+      />
     </section>
   );
 }
