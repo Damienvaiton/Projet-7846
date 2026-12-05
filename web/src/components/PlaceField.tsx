@@ -1,9 +1,13 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { findAddresses, type Place } from "../api";
 import { describeError, locate, type Log } from "../geolocation";
 
 /** Above this accuracy radius, in meters, the user is told to check. */
 const IMPRECISE_METERS = 200;
+/** Pause in typing before suggestions are asked, in ms. */
+const TYPING_PAUSE_MS = 350;
+/** The geocoding service wants 3 characters or more, starting with a letter or digit. */
+const searchable = (text: string) => text.length >= 3 && /^[\p{L}\p{N}]/u.test(text);
 
 interface Props {
   label: string;
@@ -20,6 +24,30 @@ export function PlaceField({ label, place, onChange, withPosition, log }: Props)
   const [suggestions, setSuggestions] = useState<Place[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const text = query.trim();
+    setSuggestions([]);
+    if (!searchable(text)) return;
+
+    // Typing again cancels both the wait and the request in flight.
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { addresses } = await findAddresses(text, controller.signal);
+        if (controller.signal.aborted) return;
+        setSuggestions(addresses);
+        setMessage(addresses.length ? "" : "Aucune adresse trouvée.");
+      } catch (error) {
+        if (!controller.signal.aborted) setMessage((error as Error).message);
+      }
+    }, TYPING_PAUSE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
 
   function choose(next: Place, note = "") {
     onChange(next);
@@ -58,24 +86,6 @@ export function PlaceField({ label, place, onChange, withPosition, log }: Props)
     }
   }
 
-  async function search() {
-    if (query.trim().length < 3) {
-      setMessage("Saisis au moins 3 caractères.");
-      return;
-    }
-    setBusy(true);
-    setMessage("");
-    try {
-      const { addresses } = await findAddresses(query.trim());
-      setSuggestions(addresses);
-      if (!addresses.length) setMessage("Aucune adresse trouvée.");
-    } catch (error) {
-      setMessage((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -88,25 +98,20 @@ export function PlaceField({ label, place, onChange, withPosition, log }: Props)
         </div>
       ) : (
         <>
-          <div className="joined">
-            <input
-              id={id}
-              value={query}
-              maxLength={200}
-              placeholder="Adresse ou ville"
-              autoComplete="off"
-              enterKeyHint="search"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                void search();
-              }}
-            />
-            <button type="button" onClick={search} disabled={busy}>
-              Chercher
-            </button>
-          </div>
+          <input
+            id={id}
+            value={query}
+            maxLength={200}
+            placeholder="Adresse ou ville"
+            autoComplete="off"
+            enterKeyHint="done"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMessage("");
+            }}
+            // Enter must not start the station search.
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+          />
           {withPosition && (
             <button type="button" className="link" onClick={useMyPosition} disabled={busy}>
               Utiliser ma position

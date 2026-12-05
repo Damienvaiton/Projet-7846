@@ -174,11 +174,6 @@ label.field {
   display: none;
 }
 
-.joined {
-  display: flex;
-  gap: 0.5rem;
-}
-
 .chosen {
   display: flex;
   align-items: center;

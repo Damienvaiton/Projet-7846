@@ -39,7 +39,12 @@ const routeRequest = z.strictObject({
 });
 
 const geocodeRequest = z.strictObject({
-  query: z.string().trim().min(3).max(200),
+  query: z
+    .string()
+    .trim()
+    .min(3)
+    .max(200)
+    .regex(/^[\p{L}\p{N}]/u),
 });
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -92,7 +97,7 @@ const limiter = (limit: number) =>
   });
 
 export function createApp({
-  requestsPerMinute = 60,
+  requestsPerMinute = 120,
   logger = createLogger(),
   fetcher = fetch as Fetch,
   routingSpacingMs = undefined as number | undefined,
@@ -135,10 +140,17 @@ export function createApp({
   });
 
   // POST keeps positions and addresses out of URLs, hence out of access logs.
-  // Stricter limit: these routes call external services.
-  const external = [limiter(Math.min(20, requestsPerMinute)), requireJson, express.json({ limit: "2kb" })];
+  // Separate limits for the routes calling external services: address
+  // suggestions are frequent and cheap, station searches are rare and costly.
+  const external = (limit: number) => [
+    limiter(Math.min(limit, requestsPerMinute)),
+    requireJson,
+    express.json({ limit: "2kb" }),
+  ];
+  const searches = external(20);
+  const suggestions = external(60);
 
-  app.post("/api/nearby", ...external, async (req, res) => {
+  app.post("/api/nearby", ...searches, async (req, res) => {
     const parsed = nearbyRequest.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: z.prettifyError(parsed.error) });
@@ -150,7 +162,7 @@ export function createApp({
     res.json({ stations: stations.map(toResponse) });
   });
 
-  app.post("/api/route", ...external, async (req, res) => {
+  app.post("/api/route", ...searches, async (req, res) => {
     const parsed = routeRequest.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: z.prettifyError(parsed.error) });
@@ -174,7 +186,7 @@ export function createApp({
     });
   });
 
-  app.post("/api/geocode", ...external, async (req, res) => {
+  app.post("/api/geocode", ...suggestions, async (req, res) => {
     const parsed = geocodeRequest.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: z.prettifyError(parsed.error) });

@@ -55,11 +55,12 @@ const messages: Record<number, string> = {
   502: "Le service de données ne répond pas, réessaie plus tard.",
 };
 
-async function post<T>(path: string, body: object): Promise<T> {
+async function post<T>(path: string, body: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: signal ?? null,
   }).catch(() => {
     throw new Error("Serveur injoignable.");
   });
@@ -85,4 +86,5 @@ export const findAlongRoute = (
     corridorKm,
   });
 
-export const findAddresses = (query: string) => post<{ addresses: Place[] }>("/api/geocode", { query });
+export const findAddresses = (query: string, signal?: AbortSignal) =>
+  post<{ addresses: Place[] }>("/api/geocode", { query }, signal);

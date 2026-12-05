@@ -72,6 +72,9 @@ allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse 
 | `POST /api/route`   | position, plein, `destination`, `corridorKm` (1 à 10)           |
 | `POST /api/geocode` | `query` (adresse)                                               |
 
+Limites par minute et par appareil : 20 recherches de stations, 60 suggestions
+d'adresses, 120 requêtes au total.
+
 - Position : `latitude`, `longitude` (aussi dans `destination`).
 - Plein : `fuel` (`gazole`, `e10`, `sp95`, `sp98`, `e85`, `gplc`), `consumption`,
   `liters`, et en option `hourlyValue`, `rangeKm`.
@@ -95,7 +98,8 @@ Les positions ne sont ni stockées ni journalisées. Elles sont envoyées à l'I
 les itinéraires ; le service des prix ne reçoit que des points arrondis à environ
 1 km (répartis le long du trajet en mode « Sur mon trajet »). Le bouton « Y aller »
 ouvre Google Maps avec la station et, sur un trajet, l'arrivée. Les véhicules et les
-réglages restent sur l'appareil.
+réglages restent sur l'appareil. Le texte d'une adresse est envoyé à l'IGN pendant
+la saisie, pour les suggestions.
 La carte charge les fonds « Plan IGN » directement depuis l'appareil : l'IGN voit
 l'adresse IP et la zone affichée.
 
@@ -108,8 +112,7 @@ l'adresse IP et la zone affichée.
 
 ## Sécurité
 
-- API : en-têtes Helmet, 60 requêtes par minute et par appareil, JSON seulement
-  (32 Ko max), champs inconnus refusés, aucune trace interne dans les réponses.
+- API : en-têtes Helmet, requêtes limitées par appareil, JSON seulement (2 Ko max), champs inconnus refusés, aucune trace interne dans les réponses.
 - API à l'écoute sur `127.0.0.1` uniquement.
 - Web : Content-Security-Policy dans la page construite. Les autres en-têtes ne
   sont posés que par Vite : à reproduire chez l'hébergeur en production.

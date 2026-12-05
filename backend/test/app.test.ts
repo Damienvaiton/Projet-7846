@@ -182,6 +182,19 @@ describe("POST /api/geocode", () => {
     expect(response.body.addresses).toEqual([{ label: "Paris", latitude: 48.85, longitude: 2.35 }]);
   });
 
+  it("does not let suggestions use up the search quota", async () => {
+    const app = createApp();
+    for (let i = 0; i < 25; i++) await post("/api/geocode", { query: "Paris" }, app);
+
+    expect((await post("/api/nearby", search, app)).status).toBe(200);
+  });
+
+  it("rejects a query starting with punctuation", async () => {
+    const response = await post("/api/geocode", { query: "((( test" });
+
+    expect(response.status).toBe(400);
+  });
+
   it("rejects a too short query", async () => {
     const response = await post("/api/geocode", { query: "a" });
 
