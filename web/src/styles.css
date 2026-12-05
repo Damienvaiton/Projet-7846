@@ -18,3 +18,21 @@ pre {
   white-space: pre-wrap;
   font-size: 0.8rem;
 }
+
+label {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+input,
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 0.5rem;
+}
+
+li {
+  margin-bottom: 1rem;
+}

@@ -3,22 +3,24 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { z } from "zod";
 import { createLogger, requestLogger } from "./logger.js";
-import { rankStations } from "./profitability.js";
+import { createFuelPrices, FUELS } from "./services/fuel-prices.js";
+import { createGeocoding } from "./services/geocoding.js";
+import type { Fetch } from "./services/http.js";
+import { createNearby } from "./services/nearby.js";
+import { createRouting } from "./services/routing.js";
 
 // Strict objects: unknown fields are rejected, not silently ignored.
-const compareRequest = z.strictObject({
+const nearbyRequest = z.strictObject({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  fuel: z.enum(FUELS),
   consumption: z.number().positive().max(50),
   liters: z.number().positive().max(200),
-  stations: z
-    .array(
-      z.strictObject({
-        id: z.string().min(1).max(64),
-        pricePerLiter: z.number().positive().max(10),
-        distanceKm: z.number().nonnegative().max(500),
-      }),
-    )
-    .min(1)
-    .max(100),
+  radiusKm: z.number().int().min(1).max(30),
+});
+
+const geocodeRequest = z.strictObject({
+  query: z.string().trim().min(3).max(200),
 });
 
 const roundToCents = (value: number) => Math.round(value * 100) / 100;
@@ -35,12 +37,35 @@ const requireJson: RequestHandler = (req, res, next) => {
 // Malformed JSON, oversized body, etc.: JSON answer without internal details.
 const handleError: ErrorRequestHandler = (err, req, res, _next) => {
   const status = typeof err?.status === "number" ? err.status : 500;
-  if (status >= 500) req.log.error({ err }, "unhandled error");
-  res.status(status).json({ error: status >= 500 ? "Internal error" : "Invalid request" });
+  if (status >= 500) req.log.error({ err }, "request failed");
+  const message =
+    status === 502 ? "Data service unavailable" : status >= 500 ? "Internal error" : "Invalid request";
+  res.status(status).json({ error: message });
 };
 
-export function createApp({ requestsPerMinute = 60, logger = createLogger() } = {}) {
+const limiter = (limit: number) =>
+  rateLimit({
+    windowMs: 60_000,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many requests" },
+  });
+
+export function createApp({
+  requestsPerMinute = 60,
+  logger = createLogger(),
+  fetcher = fetch as Fetch,
+  routingSpacingMs = undefined as number | undefined,
+} = {}) {
   const app = express();
+
+  const rankNearby = createNearby(
+    createFuelPrices(fetcher),
+    createRouting(fetcher, { spacingMs: routingSpacingMs }),
+    (reason) => logger.warn({ reason }, "routing failed, distances estimated"),
+  );
+  const searchAddress = createGeocoding(fetcher);
 
   app.disable("x-powered-by");
   // Only a local proxy (Vite) may set the client address through X-Forwarded-For.
@@ -64,38 +89,42 @@ export function createApp({ requestsPerMinute = 60, logger = createLogger() } = 
     res.setHeader("Cache-Control", "no-store");
     next();
   });
-  app.use(
-    rateLimit({
-      windowMs: 60_000,
-      limit: requestsPerMinute,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
-      message: { error: "Too many requests" },
-    }),
-  );
+  app.use(limiter(requestsPerMinute));
 
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
 
-  app.post("/api/compare", requireJson, express.json({ limit: "32kb" }), (req, res) => {
-    const parsed = compareRequest.safeParse(req.body);
+  // POST keeps positions and addresses out of URLs, hence out of access logs.
+  // Stricter limit: these routes call external services.
+  const external = [limiter(Math.min(20, requestsPerMinute)), requireJson, express.json({ limit: "2kb" })];
+
+  app.post("/api/nearby", ...external, async (req, res) => {
+    const parsed = nearbyRequest.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: z.prettifyError(parsed.error) });
       return;
     }
 
-    const { stations, consumption, liters } = parsed.data;
-    const ranked = rankStations(stations, { consumption }, liters);
-
+    const ranked = await rankNearby(parsed.data);
     res.json({
       stations: ranked.map((s) => ({
         ...s,
+        distanceKm: roundToCents(s.distanceKm),
         tripLiters: roundToCents(s.tripLiters),
         totalCost: roundToCents(s.totalCost),
         savings: roundToCents(s.savings),
       })),
     });
+  });
+
+  app.post("/api/geocode", ...external, async (req, res) => {
+    const parsed = geocodeRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: z.prettifyError(parsed.error) });
+      return;
+    }
+    res.json({ addresses: await searchAddress(parsed.data.query) });
   });
 
   app.use((_req, res) => {

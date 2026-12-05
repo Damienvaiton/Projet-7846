@@ -1,47 +1,124 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp as buildApp } from "../src/app.js";
 import { createLogger } from "../src/logger.js";
+import type { Fetch } from "../src/services/http.js";
+
+const origin = { latitude: 48.8566, longitude: 2.3522 };
+const search = { ...origin, fuel: "gazole", consumption: 6, liters: 40, radiusKm: 15 };
+
+const record = (id: number, lat: number, price: number, updatedAt = new Date()) => ({
+  id,
+  adresse: `${id} rue de test`,
+  cp: "75000",
+  ville: "Paris",
+  geom: { lat, lon: origin.longitude },
+  gazole_prix: price,
+  gazole_maj: updatedAt.toISOString(),
+});
+
+const records = [
+  record(1, 48.874, 1.75),
+  record(2, 48.946, 1.69),
+  record(3, 48.86, 1.1, new Date("2020-01-01")), // outdated price
+  record(4, 49.5, 1.0), // outside the radius
+];
+
+/** Fake public services. Road distances: 2 km to the near station, 12 km to the far one. */
+function fakeFetch({ routing = true, prices = true } = {}) {
+  return vi.fn(async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/records")) {
+      return prices
+        ? Response.json({ total_count: records.length, results: records })
+        : new Response("down", { status: 503 });
+    }
+    if (url.pathname.endsWith("/itineraire")) {
+      if (!routing) return new Response("down", { status: 503 });
+      const near = url.searchParams.get("end")!.endsWith(",48.8740");
+      return Response.json({ distance: near ? 2 : 12 });
+    }
+    return Response.json({
+      features: [{ geometry: { coordinates: [2.35, 48.85] }, properties: { label: "Paris" } }],
+    });
+  });
+}
 
 // Keeps the test output quiet.
 const silent = createLogger({ write: () => {} });
-const createApp = (options: { requestsPerMinute?: number } = {}) =>
-  buildApp({ logger: silent, ...options });
+const createApp = (options: Parameters<typeof buildApp>[0] = {}) =>
+  buildApp({ logger: silent, fetcher: fakeFetch() as Fetch, routingSpacingMs: 0, ...options });
 
-const validBody = {
-  consumption: 6,
-  liters: 40,
-  stations: [
-    { id: "A", pricePerLiter: 1.75, distanceKm: 2 },
-    { id: "B", pricePerLiter: 1.69, distanceKm: 12 },
-  ],
-};
+const post = (path: string, body: string | object, app = createApp()) =>
+  request(app).post(path).set("Content-Type", "application/json").send(body);
 
-const compare = (body: string | object) =>
-  request(createApp()).post("/api/compare").set("Content-Type", "application/json").send(body);
-
-describe("POST /api/compare", () => {
-  it("returns ranked stations with amounts rounded to cents", async () => {
-    const response = await compare(validBody);
+describe("POST /api/nearby", () => {
+  it("ranks current stations of the radius by real cost", async () => {
+    const response = await post("/api/nearby", search);
 
     expect(response.status).toBe(200);
-    expect(response.body.stations[0]).toMatchObject({ id: "B", totalCost: 70.03, savings: 0.39 });
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toEqual(["2", "1"]);
+    expect(response.body.stations[0]).toMatchObject({
+      distanceKm: 12,
+      distanceSource: "road",
+      totalCost: 70.03,
+      savings: 0.39,
+    });
   });
 
-  it("rejects invalid parameters", async () => {
-    const response = await compare({ consumption: -1, liters: 40, stations: [] });
+  it("falls back to estimated distances when routing fails", async () => {
+    const app = createApp({ fetcher: fakeFetch({ routing: false }) as Fetch });
+    const response = await post("/api/nearby", search, app);
+
+    expect(response.status).toBe(200);
+    expect(response.body.stations[0].distanceSource).toBe("estimate");
+  });
+
+  it("answers 502 without details when prices are unavailable", async () => {
+    const app = createApp({ fetcher: fakeFetch({ prices: false }) as Fetch });
+    const response = await post("/api/nearby", search, app);
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: "Data service unavailable" });
+  });
+
+  it("does not send the exact position to the price service", async () => {
+    const fetcher = fakeFetch();
+    await post("/api/nearby", search, createApp({ fetcher: fetcher as Fetch }));
+
+    const priceUrl = decodeURIComponent(String(fetcher.mock.calls[0]![0]));
+    expect(priceUrl).toContain("POINT(2.35+48.86)");
+  });
+
+  it.each([
+    ["an unknown fuel", { ...search, fuel: "gazole) or (1=1" }],
+    ["a text latitude", { ...search, latitude: "48" }],
+    ["a huge radius", { ...search, radiusKm: 500 }],
+    ["an unknown field", { ...search, admin: true }],
+  ])("rejects %s", async (_label, body) => {
+    const response = await post("/api/nearby", body);
 
     expect(response.status).toBe(400);
   });
+});
 
-  it("rejects unknown fields", async () => {
-    const response = await compare({ ...validBody, admin: true });
+describe("POST /api/geocode", () => {
+  it("returns matching addresses", async () => {
+    const response = await post("/api/geocode", { query: "Paris" });
+
+    expect(response.body.addresses).toEqual([{ label: "Paris", latitude: 48.85, longitude: 2.35 }]);
+  });
+
+  it("rejects a too short query", async () => {
+    const response = await post("/api/geocode", { query: "a" });
 
     expect(response.status).toBe(400);
   });
+});
 
+describe("hardening", () => {
   it("rejects malformed JSON without leaking details", async () => {
-    const response = await compare("{oops");
+    const response = await post("/api/nearby", "{oops");
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: "Invalid request" });
@@ -49,7 +126,7 @@ describe("POST /api/compare", () => {
 
   it("rejects a non-JSON content type", async () => {
     const response = await request(createApp())
-      .post("/api/compare")
+      .post("/api/nearby")
       .set("Content-Type", "text/plain")
       .send("hello");
 
@@ -57,13 +134,11 @@ describe("POST /api/compare", () => {
   });
 
   it("rejects an oversized body", async () => {
-    const response = await compare({ ...validBody, padding: "x".repeat(40_000) });
+    const response = await post("/api/geocode", { query: "x".repeat(5_000) });
 
     expect(response.status).toBe(413);
   });
-});
 
-describe("hardening", () => {
   it("sends security headers", async () => {
     const { headers } = await request(createApp()).get("/api/health");
 
@@ -94,18 +169,17 @@ describe("request logs", () => {
   it("records method, path and status without personal data", async () => {
     const lines: string[] = [];
     const logger = createLogger({ write: (line: string) => void lines.push(line) });
+    const app = createApp({ logger, fetcher: fakeFetch({ routing: false }) as Fetch });
 
-    await request(buildApp({ logger }))
-      .post("/api/compare?lat=48.8566")
+    await request(app)
+      .post("/api/nearby?lat=48.8566")
       .set("Authorization", "Bearer secret-token")
       .set("X-Forwarded-For", "203.0.113.7")
-      .send({ ...validBody, note: "private-note" });
+      .send(search);
 
     const output = lines.join("");
-    expect(JSON.parse(lines[0]!)).toMatchObject({
-      req: { method: "POST", path: "/api/compare" },
-      res: { statusCode: 400 },
-    });
-    expect(output).not.toMatch(/48\.8566|secret-token|203\.0\.113\.7|private-note/);
+    expect(output).toContain('"path":"/api/nearby"');
+    expect(output).toContain("routing failed");
+    expect(output).not.toMatch(/48\.8566|2\.3522|secret-token|203\.0\.113\.7/);
   });
 });

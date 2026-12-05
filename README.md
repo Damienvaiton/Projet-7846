@@ -48,21 +48,28 @@ Pour tester l'installation (service worker) :
 
 ## API
 
-`POST /api/compare`
+| Route               | Corps (JSON)                                                          |
+| ------------------- | --------------------------------------------------------------------- |
+| `POST /api/nearby`  | `latitude`, `longitude`, `fuel`, `consumption`, `liters`, `radiusKm`  |
+| `POST /api/geocode` | `query` (adresse)                                                     |
 
-```json
-{
-  "consumption": 6,
-  "liters": 40,
-  "stations": [
-    { "id": "A", "pricePerLiter": 1.75, "distanceKm": 2 },
-    { "id": "B", "pricePerLiter": 1.69, "distanceKm": 12 }
-  ]
-}
-```
+`fuel` : `gazole`, `e10`, `sp95`, `sp98`, `e85` ou `gplc`. `radiusKm` : 1 à 30.
 
-Les stations reviennent classées par coût réel (`tripLiters`, `totalCost`,
-`savings`). `consumption` est en L/100 km.
+## Données
+
+- Prix : « Prix des carburants en France, flux instantané v2 » (data.economie.gouv.fr).
+  Les prix de plus de 30 jours sont écartés. Le flux ne donne pas ici les enseignes.
+- Distances : API d'itinéraire de l'IGN, pour les 8 meilleures stations et la plus
+  proche. Si elle échoue, la distance est estimée (vol d'oiseau × 1,3) et signalée.
+  La ressource se change avec `ROUTING_RESOURCE` (`bdtopo-osrm` par défaut).
+- Adresses : API de géocodage de l'IGN.
+
+Vérifier que ces services répondent : `npm run check:apis -w backend`.
+
+## Vie privée
+
+La position n'est ni stockée ni journalisée. Elle est envoyée à l'IGN pour les
+distances ; le service des prix ne reçoit qu'un point arrondi à environ 1 km.
 
 ## Journaux
 
@@ -89,8 +96,7 @@ Les stations reviennent classées par coût réel (`tripLiters`, `totalCost`,
 
 ## À faire
 
-- [ ] Prix : open data « Prix des carburants en France, flux instantané v2 »
-- [ ] Distances : API d'itinéraire de la Géoplateforme IGN (5 requêtes/s par IP)
-- [ ] Écran de saisie et liste des stations
 - [ ] Mode « sur mon trajet »
+- [ ] Noms des enseignes
+- [ ] Prise en compte du temps de trajet
 - [ ] Capacitor

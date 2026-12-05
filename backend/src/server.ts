@@ -12,4 +12,4 @@ const server = createApp({ logger }).listen(port, "127.0.0.1", (error) => {
 
 // Drop slow clients instead of keeping their connections open.
 server.headersTimeout = 5_000;
-server.requestTimeout = 10_000;
+server.requestTimeout = 15_000;
