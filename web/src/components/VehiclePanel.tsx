@@ -1,5 +1,7 @@
 import { FUELS, type Fuel } from "../api";
-import { defaultVehicle, type Settings, type Vehicle } from "../settings";
+import { defaultVehicle, measuredConsumption, type Settings, type Vehicle } from "../settings";
+import { CarSearch } from "./CarSearch";
+import { ConsumptionTracker } from "./ConsumptionTracker";
 
 interface Props {
   settings: Settings;
@@ -46,6 +48,18 @@ export function VehiclePanel({ settings, onChange }: Props) {
 
       <details>
         <summary>Modifier mes véhicules</summary>
+        <CarSearch
+          key={vehicle.id}
+          onChoose={(car) =>
+            // Another car: the old measures no longer apply.
+            update({
+              name: `${car.brand} ${car.model}`.slice(0, 30),
+              fuel: car.fuel,
+              consumption: car.consumption,
+              fillUps: [],
+            })
+          }
+        />
         <label>
           Nom
           <input value={vehicle.name} maxLength={30} onChange={(e) => update({ name: e.target.value })} />
@@ -87,6 +101,10 @@ export function VehiclePanel({ settings, onChange }: Props) {
             />
           </label>
         </div>
+        {measuredConsumption(vehicle.fillUps) === vehicle.consumption && (
+          <p className="note">Consommation réelle, mesurée sur tes pleins.</p>
+        )}
+        <ConsumptionTracker key={`fill-${vehicle.id}`} vehicle={vehicle} onChange={update} />
         <div className="actions">
           {vehicles.length < MAX_VEHICLES && (
             <button type="button" className="link" onClick={add}>

@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { defaultSettings, litersToFill, parseSettings, remainingKm } from "../src/settings";
+import {
+  addFillUp,
+  defaultSettings,
+  isFillUp,
+  litersToFill,
+  measuredConsumption,
+  parseSettings,
+  remainingKm,
+  type Vehicle,
+} from "../src/settings";
 
-const car = { id: "a", name: "Clio", fuel: "e10" as const, consumption: 5, tank: 40 };
+const car: Vehicle = {
+  id: "a",
+  name: "Clio",
+  fuel: "e10",
+  consumption: 5,
+  tank: 40,
+  fillUps: [],
+};
 
 describe("tank", () => {
   it("computes the liters to fill from the gauge", () => {
@@ -29,5 +45,39 @@ describe("parseSettings", () => {
     expect(parsed.vehicles[1]).toMatchObject({ id: "b", tank: 50 });
     expect(parsed.vehicleId).toBe("b");
     expect(parsed.level).toBe(defaultSettings.level);
+  });
+});
+
+describe("real consumption", () => {
+  it("replaces the entered value by the measured average", () => {
+    const once = addFillUp(car, { liters: 30, km: 500 });
+    const twice = addFillUp(once, { liters: 36, km: 500 });
+
+    expect(once.consumption).toBe(6);
+    expect(twice.consumption).toBe(6.6);
+    expect(measuredConsumption([])).toBeNull();
+  });
+
+  it("keeps the ten latest measures", () => {
+    let next = car;
+    for (let i = 0; i < 12; i++) next = addFillUp(next, { liters: 30, km: 500 });
+
+    expect(next.fillUps).toHaveLength(10);
+  });
+
+  it("refuses improbable measures, also from storage", () => {
+    expect(isFillUp({ liters: 40, km: 30 })).toBe(false);
+    const parsed = parseSettings(
+      JSON.stringify({ vehicles: [{ ...car, fillUps: [{ liters: -1, km: 10 }, null] }] }),
+    );
+
+    expect(parsed.vehicles[0]!.fillUps).toEqual([]);
+  });
+
+  it("keeps a full tank for a long trip", () => {
+    expect(parseSettings(JSON.stringify({ level: 8, mode: "plan" }))).toMatchObject({
+      level: 8,
+      mode: "plan",
+    });
   });
 });

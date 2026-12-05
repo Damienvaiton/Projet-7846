@@ -1,14 +1,22 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
-import type { Point, Station } from "../api";
-import { formatEuros, formatKm } from "../format";
+import type { Point } from "../api";
+import type { Pin } from "../pins";
 
 // IGN "Plan IGN" tiles, open access. The host is also listed in the CSP.
 const TILES =
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0" +
   "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM" +
   "&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+
+/** Marker width and stacking order: what matters most stays on top. */
+const looks = {
+  empty: { width: 68, height: 26, order: 0 },
+  station: { width: 72, height: 30, order: 100 },
+  stop: { width: 34, height: 34, order: 900 },
+  best: { width: 72, height: 30, order: 1000 },
+} as const;
 
 // Elements are filled with textContent: external data is never parsed as HTML.
 function element(tag: string, text: string) {
@@ -17,27 +25,21 @@ function element(tag: string, text: string) {
   return node;
 }
 
-function popup(station: Station) {
+function popup(pin: Pin) {
   const box = document.createElement("div");
-  const estimate = station.distanceSource === "estimate" ? " (estimation)" : "";
-  box.append(
-    element("strong", `${station.address}, ${station.city}`),
-    element("div", `Coût réel : ${formatEuros(station.totalCost)}`),
-    element("div", `${formatKm(station.distanceKm)}${estimate}`),
-  );
+  box.append(element("strong", pin.title), ...pin.details.map((line) => element("div", line)));
   return box;
 }
 
 interface Props {
   origin: Point;
-  /** Sorted from the best to the worst. */
-  stations: Station[];
+  pins: Pin[];
   destination?: Point | null;
-  /** Direct route, drawn when searching along a trip. */
+  /** Direct route, drawn for a trip. */
   path?: [number, number][] | undefined;
 }
 
-export function StationMap({ origin, stations, destination, path }: Props) {
+export function StationMap({ origin, pins, destination, path }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
 
@@ -56,30 +58,29 @@ export function StationMap({ origin, stations, destination, path }: Props) {
     const layer = L.layerGroup().addTo(current);
     const start: L.LatLngTuple = [origin.latitude, origin.longitude];
 
+    if (path) L.polyline(path, { color: "#1746a2", weight: 5, opacity: 0.75 }).addTo(layer);
+
     L.circleMarker(start, { radius: 8, color: "#fff", fillColor: "#1746a2", fillOpacity: 1 })
       .bindTooltip("Départ")
       .addTo(layer);
 
-    stations.forEach((station, index) => {
-      const best = index === 0;
-      L.marker([station.latitude, station.longitude], {
+    for (const pin of pins) {
+      const { width, height, order } = looks[pin.kind];
+      L.marker([pin.latitude, pin.longitude], {
         icon: L.divIcon({
-          className: best ? "station-pin best" : "station-pin",
-          html: element("span", formatEuros(station.totalCost)),
-          iconSize: [72, 30],
+          className: `station-pin ${pin.kind}`,
+          html: element("span", pin.label),
+          iconSize: [width, height],
         }),
-        title: `${best ? "La plus rentable : " : ""}${station.address}, ${station.city}`,
-        zIndexOffset: best ? 1000 : 0,
+        title: pin.title,
+        zIndexOffset: order,
       })
-        .bindPopup(popup(station))
+        .bindPopup(popup(pin))
         .addTo(layer);
-    });
-
-    const points = stations.map((s): L.LatLngTuple => [s.latitude, s.longitude]);
-    if (path) {
-      L.polyline(path, { color: "#1746a2", weight: 5, opacity: 0.75 }).addTo(layer);
-      points.push(...path);
     }
+
+    const points = pins.map((p): L.LatLngTuple => [p.latitude, p.longitude]);
+    if (path) points.push(...path);
     if (destination) {
       L.circleMarker([destination.latitude, destination.longitude], {
         radius: 8,
@@ -96,7 +97,7 @@ export function StationMap({ origin, stations, destination, path }: Props) {
     return () => {
       layer.remove();
     };
-  }, [origin, stations, destination, path]);
+  }, [origin, pins, destination, path]);
 
   return <div ref={container} className="map" aria-label="Carte des stations" role="region" />;
 }

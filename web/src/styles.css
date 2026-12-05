@@ -187,6 +187,11 @@ label.field {
   list-style: none;
 }
 
+.suggestions small {
+  display: block;
+  color: var(--muted);
+}
+
 .suggestions button {
   width: 100%;
   margin-top: 0.25rem;
@@ -219,7 +224,7 @@ details label {
 
 .segmented {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.25rem;
   margin: 0 0 0.75rem;
   padding: 0.25rem;
@@ -240,7 +245,7 @@ details label {
 
 .segmented span {
   display: block;
-  padding: 0.65rem;
+  padding: 0.65rem 0.25rem;
   border-radius: 0.55rem;
   text-align: center;
   font-weight: 600;
@@ -359,6 +364,145 @@ details label {
   border-color: var(--amber);
   background: #141a22;
   color: var(--amber);
+}
+
+.station-pin.stop {
+  border-color: #fff;
+  border-radius: 50%;
+  background: #1746a2;
+  color: #fff;
+  font-size: 1.05rem;
+}
+
+.station-pin.empty {
+  border-color: #b3261e;
+  color: #b3261e;
+  text-decoration: line-through;
+}
+
+.shortage {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem 0.25rem;
+  border: 2px solid var(--loss);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.shortage h2 {
+  margin: 0;
+  color: var(--loss);
+  font-size: 1.15rem;
+}
+
+.shortage p {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+}
+
+.shortage ul {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.shortage li + li {
+  margin-top: 0.5rem;
+}
+
+.shortage li span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* The trip drawn as a road, top to bottom. */
+.itinerary {
+  margin: 0.75rem 0;
+  padding: 1rem 1rem 0.25rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  list-style: none;
+}
+
+.itinerary li {
+  position: relative;
+  padding: 0 0 1.25rem 2.75rem;
+}
+
+.itinerary li::before {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  bottom: -0.4rem;
+  left: 0.9rem;
+  width: 4px;
+  background: var(--line);
+}
+
+.itinerary li:last-child::before {
+  display: none;
+}
+
+.itinerary .end::after,
+.itinerary .step {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.itinerary .end::after {
+  content: "";
+  top: 0.15rem;
+  left: 0.55rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.itinerary .step {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--on-blue);
+  font-weight: 700;
+}
+
+.itinerary h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.itinerary p {
+  margin: 0.1rem 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.itinerary .where {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.itinerary .amount {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.4rem 0;
+  color: var(--ink);
+  font-family: "Barlow Semi Condensed", Barlow, sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stations:empty {
+  display: none;
 }
 
 .stations {

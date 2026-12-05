@@ -17,6 +17,35 @@ compter le carburant brûlé pour y aller.
 - Réservoir : les litres à mettre viennent de la jauge, et les stations hors de
   portée sont écartées.
 
+## Long trajet : plan de pleins
+
+L'application indique où s'arrêter et combien mettre à chaque arrêt, pour le coût
+d'achat le plus bas :
+
+- le détour de chaque station est compté en carburant (et en temps s'il a une valeur,
+  avec 5 minutes à la pompe) ;
+- une réserve n'est jamais entamée : un dixième du réservoir, au moins 3 L (au plus
+  un tiers du réservoir). Si tu pars déjà bas, la première station peut être
+  rejointe sur la réserve ;
+- un arrêt n'est ajouté que s'il fait gagner au moins 1 € ; 5 L minimum par arrêt ;
+- les arrêts retenus sont ensuite vérifiés sur la route réelle, et le plan recalculé.
+
+Les niveaux sont calculés au demi-litre, consommation arrondie vers le haut.
+
+## Ruptures
+
+Une station en rupture temporaire du carburant cherché est écartée du classement et
+signalée à part (liste et carte). Les ruptures définitives, ou « temporaires » depuis
+plus de 90 jours, sont ignorées sans être signalées.
+
+## Ma voiture
+
+- « Trouver ma voiture » interroge le catalogue Car Labelling de l'ADEME (voitures
+  vendues neuves) et propose carburant et consommation officielle (WLTP).
+- La vraie consommation se mesure de plein à plein : elle remplace la valeur
+  officielle, moyennée sur les 10 dernières mesures.
+- La taille du réservoir reste à saisir.
+
 ## Structure
 
 | Dossier    | Contenu                              |
@@ -70,15 +99,19 @@ allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse 
 | ------------------- | --------------------------------------------------------------- |
 | `POST /api/nearby`  | position, plein, `radiusKm` (1 à 30)                            |
 | `POST /api/route`   | position, plein, `destination`, `corridorKm` (1 à 10)           |
+| `POST /api/plan`    | position, véhicule, `destination`, `corridorKm` (1 à 10)        |
+| `POST /api/vehicles`| `query` (marque et modèle)                                      |
 | `POST /api/geocode` | `query` (adresse)                                               |
 
-Limites par minute et par appareil : 20 recherches de stations, 60 suggestions
-d'adresses, 120 requêtes au total.
+Limites par minute et par appareil : 20 recherches de stations ou plans (par route),
+30 recherches de voitures, 60 suggestions d'adresses, 120 requêtes au total.
 
 - Position : `latitude`, `longitude` (aussi dans `destination`).
 - Plein : `fuel` (`gazole`, `e10`, `sp95`, `sp98`, `e85`, `gplc`), `consumption`,
   `liters`, et en option `hourlyValue`, `rangeKm`.
-- Trajet : 400 km à vol d'oiseau au maximum.
+- Véhicule (plan) : `fuel`, `consumption`, `tank`, `startLiters`, et en option
+  `hourlyValue`.
+- Trajet : 400 km à vol d'oiseau au maximum, 1 000 km pour un plan.
 
 ## Données
 
@@ -88,6 +121,7 @@ d'adresses, 120 requêtes au total.
   soi, 6 sur un trajet) et la référence. Si elle échoue autour de soi, la distance
   est estimée et signalée. La ressource se change avec `ROUTING_RESOURCE`.
 - Adresses : API de géocodage de l'IGN.
+- Voitures : « ADEME Car Labelling » (data.ademe.fr).
 - Cartes : « Plan IGN ».
 
 Vérifier que ces services répondent : `npm run check:apis -w backend`.
@@ -98,7 +132,8 @@ Les positions ne sont ni stockées ni journalisées. Elles sont envoyées à l'I
 les itinéraires ; le service des prix ne reçoit que des points arrondis à environ
 1 km (répartis le long du trajet en mode « Sur mon trajet »). Le bouton « Y aller »
 ouvre Google Maps avec la station et, sur un trajet, l'arrivée. Les véhicules et les
-réglages restent sur l'appareil. Le texte d'une adresse est envoyé à l'IGN pendant
+réglages (dont les mesures de consommation) restent sur l'appareil. La marque et le
+modèle saisis sont envoyés à l'ADEME. Le texte d'une adresse est envoyé à l'IGN pendant
 la saisie, pour les suggestions.
 La carte charge les fonds « Plan IGN » directement depuis l'appareil : l'IGN voit
 l'adresse IP et la zone affichée.

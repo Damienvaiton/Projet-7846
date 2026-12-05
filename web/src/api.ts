@@ -17,11 +17,21 @@ export interface Place extends Point {
   label: string;
 }
 
-export interface Station extends Point {
+export interface StationPlace extends Point {
   id: string;
   address: string;
   postalCode: string;
   city: string;
+}
+
+/** A station temporarily out of the wanted fuel. */
+export interface OutOfStock extends StationPlace {
+  since: string | null;
+  /** From the origin; along the route for a trip. */
+  distanceKm: number;
+}
+
+export interface Station extends StationPlace {
   pricePerLiter: number;
   priceUpdatedAt: string | null;
   distanceKm: number;
@@ -40,6 +50,53 @@ export interface Trip {
   path: [number, number][];
 }
 
+export interface Stop extends StationPlace {
+  pricePerLiter: number;
+  priceUpdatedAt: string | null;
+  distanceSource: "road" | "estimate";
+  alongKm: number;
+  extraKm: number;
+  extraMin: number;
+  /** Liters to buy. */
+  liters: number;
+  cost: number;
+  arrivalLiters: number;
+  departureLiters: number;
+}
+
+export type RefuelPlan = {
+  route: Trip;
+  reserveLiters: number;
+  outOfStock: OutOfStock[];
+} & (
+  | {
+      feasible: true;
+      stops: Stop[];
+      arrivalLiters: number;
+      totalLiters: number;
+      totalCost: number;
+      savingsVsAverage: number;
+    }
+  | { feasible: false; reachableKm: number }
+);
+
+export interface PlanRequest {
+  fuel: Fuel;
+  consumption: number;
+  tank: number;
+  startLiters: number;
+  hourlyValue: number;
+}
+
+export interface CarModel {
+  brand: string;
+  model: string;
+  version: string;
+  fuel: Fuel;
+  consumption: number;
+  pluginHybrid: boolean;
+}
+
 export interface Refill {
   fuel: Fuel;
   consumption: number;
@@ -50,12 +107,16 @@ export interface Refill {
 
 const messages: Record<number, string> = {
   400: "Vérifie les valeurs saisies.",
-  422: "Trajet trop long : 400 km à vol d'oiseau au maximum.",
+  422: "Trajet trop long.",
   429: "Trop de demandes, réessaie dans une minute.",
   502: "Le service de données ne répond pas, réessaie plus tard.",
 };
 
-async function post<T>(path: string, body: object, signal?: AbortSignal): Promise<T> {
+async function post<T>(
+  path: string,
+  body: object,
+  { signal, tooLong }: { signal?: AbortSignal | undefined; tooLong?: string } = {},
+): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -64,14 +125,21 @@ async function post<T>(path: string, body: object, signal?: AbortSignal): Promis
   }).catch(() => {
     throw new Error("Serveur injoignable.");
   });
-  if (!response.ok) throw new Error(messages[response.status] ?? "Erreur du serveur.");
+  if (!response.ok) {
+    const message = response.status === 422 ? tooLong : undefined;
+    throw new Error(message ?? messages[response.status] ?? "Erreur du serveur.");
+  }
   return (await response.json()) as T;
 }
 
 const coordinates = ({ latitude, longitude }: Point) => ({ latitude, longitude });
 
 export const findNearby = (origin: Point, refill: Refill, radiusKm: number) =>
-  post<{ stations: Station[] }>("/api/nearby", { ...coordinates(origin), ...refill, radiusKm });
+  post<{ stations: Station[]; outOfStock: OutOfStock[] }>("/api/nearby", {
+    ...coordinates(origin),
+    ...refill,
+    radiusKm,
+  });
 
 export const findAlongRoute = (
   origin: Point,
@@ -79,12 +147,26 @@ export const findAlongRoute = (
   refill: Refill,
   corridorKm: number,
 ) =>
-  post<{ stations: Station[]; route: Trip }>("/api/route", {
-    ...coordinates(origin),
-    destination: coordinates(destination),
-    ...refill,
-    corridorKm,
-  });
+  post<{ stations: Station[]; outOfStock: OutOfStock[]; route: Trip }>(
+    "/api/route",
+    { ...coordinates(origin), destination: coordinates(destination), ...refill, corridorKm },
+    { tooLong: "Trajet de plus de 400 km à vol d'oiseau : utilise « Long trajet »." },
+  );
+
+export const findPlan = (
+  origin: Point,
+  destination: Point,
+  request: PlanRequest,
+  corridorKm: number,
+) =>
+  post<RefuelPlan>(
+    "/api/plan",
+    { ...coordinates(origin), destination: coordinates(destination), ...request, corridorKm },
+    { tooLong: "Trajet trop long : 1 000 km à vol d'oiseau au maximum." },
+  );
 
 export const findAddresses = (query: string, signal?: AbortSignal) =>
-  post<{ addresses: Place[] }>("/api/geocode", { query }, signal);
+  post<{ addresses: Place[] }>("/api/geocode", { query }, { signal });
+
+export const findCars = (query: string, signal?: AbortSignal) =>
+  post<{ vehicles: CarModel[] }>("/api/vehicles", { query }, { signal });

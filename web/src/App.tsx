@@ -1,21 +1,95 @@
-import { useCallback, useEffect, useState } from "react";
-import { findAlongRoute, findNearby, type Place, type Station, type Trip } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  findAlongRoute,
+  findNearby,
+  findPlan,
+  FUELS,
+  type OutOfStock,
+  type Place,
+  type RefuelPlan,
+  type Station,
+  type Trip,
+} from "./api";
 import { InstallButton } from "./components/InstallButton";
+import { OutOfStockNotice } from "./components/OutOfStockNotice";
+import { PlanSteps, PlanSummary } from "./components/PlanResults";
 import { SearchForm } from "./components/SearchForm";
 import { StationList } from "./components/StationList";
 import { StationMap } from "./components/StationMap";
 import { Verdict } from "./components/Verdict";
-import { isVehicle, litersToFill, loadSettings, remainingKm, saveSettings } from "./settings";
+import { emptyPins, stationPins, stopPins } from "./pins";
+import {
+  isVehicle,
+  litersInTank,
+  litersToFill,
+  loadSettings,
+  remainingKm,
+  saveSettings,
+} from "./settings";
 
 const MAX_LOG_LINES = 50;
 
-interface Results {
-  stations: Station[];
+type Results = {
   origin: Place;
-  destination: Place | null;
-  trip?: Trip;
-  mode: "nearby" | "route";
-  liters: number;
+  outOfStock: OutOfStock[];
+  /** Label of the searched fuel. */
+  fuel: string;
+} & (
+  | { mode: "nearby"; stations: Station[]; destination: null; liters: number }
+  | { mode: "route"; stations: Station[]; destination: Place; liters: number; trip: Trip }
+  | { mode: "plan"; plan: RefuelPlan; destination: Place; startLiters: number }
+);
+
+function ResultsView({ results }: { results: Results }) {
+  const { origin, destination, outOfStock, fuel } = results;
+  // Stable between renders, so that the map is not reframed each time.
+  const pins = useMemo(() => {
+    const main =
+      results.mode !== "plan"
+        ? stationPins(results.stations)
+        : results.plan.feasible
+          ? stopPins(results.plan.stops)
+          : [];
+    return [...main, ...emptyPins(results.outOfStock, results.fuel)];
+  }, [results]);
+  const path =
+    results.mode === "plan"
+      ? results.plan.route.path
+      : results.mode === "route"
+        ? results.trip.path
+        : undefined;
+  const notice = (
+    <OutOfStockNotice stations={outOfStock} fuel={fuel} alongRoute={results.mode !== "nearby"} />
+  );
+  const map = <StationMap origin={origin} destination={destination} path={path} pins={pins} />;
+
+  if (results.mode === "plan") {
+    const props = {
+      plan: results.plan,
+      destination: results.destination,
+      startLiters: results.startLiters,
+    };
+    return (
+      <>
+        <PlanSummary {...props} />
+        {notice}
+        {map}
+        <PlanSteps {...props} />
+      </>
+    );
+  }
+
+  const { stations, mode, liters } = results;
+  return (
+    <>
+      {stations.length > 0 && (
+        <Verdict stations={stations} mode={mode} liters={liters} destination={destination} />
+      )}
+      {notice}
+      {map}
+      <StationList stations={stations} mode={mode} destination={destination} />
+    </>
+  );
 }
 
 export function App() {
@@ -43,7 +117,14 @@ export function App() {
       setMessage("Complète ton véhicule : consommation (1 à 50) et réservoir (3 à 200 L).");
       return;
     }
-    const { mode, level, hourlyValue } = settings;
+    const { mode, hourlyValue, radiusKm, corridorKm } = settings;
+    if (hourlyValue < 0 || hourlyValue > 200) {
+      setMessage("La valeur de ton temps doit être entre 0 et 200 € par heure.");
+      return;
+    }
+    if (mode !== "nearby" && !destination) return;
+
+    const level = mode === "plan" ? settings.level : Math.min(settings.level, 7);
     const liters = litersToFill(vehicle, level);
     const refill = {
       fuel: vehicle.fuel,
@@ -52,37 +133,48 @@ export function App() {
       hourlyValue,
       rangeKm: Math.max(1, remainingKm(vehicle, level)),
     };
-
-    if (hourlyValue < 0 || hourlyValue > 200) {
-      setMessage("La valeur de ton temps doit être entre 0 et 200 € par heure.");
-      return;
-    }
+    const common = { origin, fuel: FUELS[vehicle.fuel] };
 
     setBusy(true);
     setMessage("");
     const start = Date.now();
     try {
       let found: Results;
-      if (mode === "route") {
-        if (!destination) return;
-        const { stations, route } = await findAlongRoute(
+      if (mode === "plan") {
+        const startLiters = litersInTank(vehicle, level);
+        const { fuel, consumption, tank } = vehicle;
+        const plan = await findPlan(
           origin,
-          destination,
-          refill,
-          settings.corridorKm,
+          destination!,
+          { fuel, consumption, tank, startLiters, hourlyValue },
+          corridorKm,
         );
-        found = { stations, trip: route, origin, destination, mode, liters };
+        const { outOfStock } = plan;
+        found = { ...common, mode, plan, outOfStock, destination: destination!, startLiters };
+        log(`Plan de pleins en ${Date.now() - start} ms`);
       } else {
-        const { stations } = await findNearby(origin, refill, settings.radiusKm);
-        found = { stations, origin, destination: null, mode, liters };
+        if (mode === "route") {
+          const { stations, outOfStock, route } = await findAlongRoute(
+            origin,
+            destination!,
+            refill,
+            corridorKm,
+          );
+          const to = destination!;
+          found = { ...common, mode, stations, outOfStock, trip: route, destination: to, liters };
+        } else {
+          const { stations, outOfStock } = await findNearby(origin, refill, radiusKm);
+          found = { ...common, mode, stations, outOfStock, destination: null, liters };
+        }
+        log(`Recherche : ${found.stations.length} stations en ${Date.now() - start} ms`);
+        // Shortages alone are still worth showing.
+        if (!found.stations.length && !found.outOfStock.length) {
+          setMessage("Aucune station accessible : élargis la zone de recherche.");
+          return;
+        }
       }
-      log(`Recherche : ${found.stations.length} stations en ${Date.now() - start} ms`);
-      if (found.stations.length) {
-        setResults(found);
-        window.scrollTo(0, 0);
-      } else {
-        setMessage("Aucune station accessible : élargis la zone de recherche.");
-      }
+      setResults(found);
+      window.scrollTo(0, 0);
     } catch (error) {
       setMessage((error as Error).message);
       log(`Recherche échouée : ${(error as Error).message}`);
@@ -105,25 +197,7 @@ export function App() {
       </header>
 
       {results ? (
-        <>
-          <Verdict
-            stations={results.stations}
-            mode={results.mode}
-            liters={results.liters}
-            destination={results.destination}
-          />
-          <StationMap
-            origin={results.origin}
-            destination={results.destination}
-            path={results.trip?.path}
-            stations={results.stations}
-          />
-          <StationList
-            stations={results.stations}
-            mode={results.mode}
-            destination={results.destination}
-          />
-        </>
+        <ResultsView results={results} />
       ) : (
         <SearchForm
           settings={settings}

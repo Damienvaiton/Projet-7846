@@ -1,5 +1,5 @@
 import type { Point, Station } from "../api";
-import { formatEuros, formatKm, formatPrice } from "../format";
+import { formatDate, formatEuros, formatKm, formatPrice } from "../format";
 import { referenceStation, thresholdText } from "../results";
 import { DirectionsLink } from "./DirectionsLink";
 
@@ -37,7 +37,7 @@ export function StationList({ stations, mode, destination }: Props) {
             </p>
             {thresholdText(s) && <p>{thresholdText(s)}</p>}
             {s.priceUpdatedAt && (
-              <p>Prix du {new Date(s.priceUpdatedAt).toLocaleDateString("fr-FR")}</p>
+              <p>Prix du {formatDate(s.priceUpdatedAt)}</p>
             )}
             <DirectionsLink station={s} destination={destination} />
           </div>

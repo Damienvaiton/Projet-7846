@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Station } from "../src/api";
-import { directionsUrl, referenceStation, thresholdText } from "../src/results";
+import { directionsUrl, referenceStation, thresholdText, tripUrl } from "../src/results";
 
 const station = (id: string, extraKm: number, extra: Partial<Station> = {}) =>
   ({ id, extraKm, totalCost: 70, timeCost: 0, worthFromLiters: null, ...extra }) as Station;
@@ -29,5 +29,22 @@ describe("directionsUrl", () => {
 
     expect(params.get("destination")).toBe("3,4");
     expect(params.get("waypoints")).toBe("1,2");
+  });
+});
+
+describe("tripUrl", () => {
+  it("lists the stops in order before the destination", () => {
+    const url = new URL(
+      tripUrl(
+        [
+          { latitude: 1, longitude: 2 },
+          { latitude: 3, longitude: 4 },
+        ],
+        { latitude: 5, longitude: 6 },
+      ),
+    );
+
+    expect(url.searchParams.get("destination")).toBe("5,6");
+    expect(url.searchParams.get("waypoints")).toBe("1,2|3,4");
   });
 });

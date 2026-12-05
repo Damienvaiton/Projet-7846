@@ -18,11 +18,13 @@ interface Props {
   log: Log;
 }
 
-const modes = { nearby: "Autour de moi", route: "Sur mon trajet" } as const;
+const modes = { nearby: "Autour de moi", route: "Sur ma route", plan: "Long trajet" } as const;
 
 export function SearchForm(props: Props) {
   const { settings, onSettings, origin, destination } = props;
-  const route = settings.mode === "route";
+  // Both trip modes need a destination and a distance to the route.
+  const route = settings.mode !== "nearby";
+  const plan = settings.mode === "plan";
   const vehicle = settings.vehicles.find((v) => v.id === settings.vehicleId) ?? settings.vehicles[0]!;
   const ready = origin && (!route || destination) && !props.busy;
 
@@ -84,7 +86,8 @@ export function SearchForm(props: Props) {
         <VehiclePanel settings={settings} onChange={onSettings} />
         <TankGauge
           vehicle={vehicle}
-          level={settings.level}
+          level={plan ? settings.level : Math.min(settings.level, 7)}
+          forTrip={plan}
           onChange={(level) => onSettings({ ...settings, level })}
         />
         <label className="field">
@@ -102,7 +105,11 @@ export function SearchForm(props: Props) {
       </section>
 
       <button className="primary" disabled={!ready}>
-        {props.busy ? "Comparaison en cours…" : "Trouver la meilleure station"}
+        {props.busy
+          ? "Comparaison en cours…"
+          : plan
+            ? "Préparer mes pleins"
+            : "Trouver la meilleure station"}
       </button>
     </form>
   );
