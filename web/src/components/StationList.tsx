@@ -1,37 +1,54 @@
-import type { Station } from "../api";
-import { formatEuros, formatKm, formatPricePerLiter } from "../format";
+import type { Point, Station } from "../api";
+import { formatEuros, formatKm, formatPrice } from "../format";
+import { referenceStation, thresholdText } from "../results";
+import { DirectionsLink } from "./DirectionsLink";
 
 function savingsText(savings: number) {
-  if (savings > 0) return `${formatEuros(savings)} économisés par rapport à la plus proche`;
-  if (savings < 0) return `${formatEuros(-savings)} de plus que la plus proche`;
-  return "Même coût que la plus proche";
+  if (savings > 0) return `${formatEuros(savings)} gagnés`;
+  if (savings < 0) return `${formatEuros(-savings)} perdus`;
+  return "Même coût";
 }
 
-export function StationList({ stations }: { stations: Station[] }) {
+const tone = (savings: number) => (savings > 0 ? "gain" : savings < 0 ? "loss" : "");
+
+interface Props {
+  stations: Station[];
+  mode: "nearby" | "route";
+  destination: Point | null;
+}
+
+export function StationList({ stations, mode, destination }: Props) {
+  const reference = referenceStation(stations);
+
   return (
-    <ol>
+    <ol className="stations">
       {stations.map((s) => (
         <li key={s.id}>
-          <strong>
-            {s.address}, {s.postalCode} {s.city}
-          </strong>
           <div>
-            Coût réel : <strong>{formatEuros(s.totalCost)}</strong> ({formatPricePerLiter(s.pricePerLiter)})
+            <h3>{s.address}</h3>
+            <p>
+              {s.postalCode} {s.city}
+            </p>
+            <p>
+              {mode === "route"
+                ? `Détour de ${formatKm(s.extraKm)}, à ${formatKm(s.distanceKm)} du départ`
+                : `À ${formatKm(s.distanceKm)}`}
+              {s.distanceSource === "estimate" && " (estimation)"}
+            </p>
+            {thresholdText(s) && <p>{thresholdText(s)}</p>}
+            {s.priceUpdatedAt && (
+              <p>Prix du {new Date(s.priceUpdatedAt).toLocaleDateString("fr-FR")}</p>
+            )}
+            <DirectionsLink station={s} destination={destination} />
           </div>
-          <div>
-            {formatKm(s.distanceKm)}{s.distanceSource === "estimate" && " (estimation)"}
+          <div className="figures">
+            <strong>{formatPrice(s.pricePerLiter)}</strong>
+            <span>{formatEuros(s.totalCost)}</span>
+            {s.timeCost > 0 && <span>+ {formatEuros(s.timeCost)} de temps</span>}
+            <span className={tone(s.savings)}>
+              {s.id === reference?.id ? "Référence" : savingsText(s.savings)}
+            </span>
           </div>
-          <div>{savingsText(s.savings)}</div>
-          {s.priceUpdatedAt && (
-            <div>Prix du {new Date(s.priceUpdatedAt).toLocaleDateString("fr-FR")}</div>
-          )}
-          <a
-            href={`https://www.google.com/maps/dir/?api=1&destination=${s.latitude},${s.longitude}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Y aller
-          </a>
         </li>
       ))}
     </ol>

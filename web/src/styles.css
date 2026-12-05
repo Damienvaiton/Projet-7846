@@ -1,44 +1,346 @@
+/* Road signage typeface and colors; the verdict looks like a station price sign. */
 :root {
-  font-family: system-ui, sans-serif;
+  --bg: #eef1f4;
+  --surface: #fff;
+  --ink: #141a22;
+  --muted: #55606f;
+  --line: #d5dbe3;
+  --blue: #1746a2;
+  --on-blue: #fff;
+  --gain: #0a6e43;
+  --loss: #b3261e;
+  --sign: #141a22;
+  --amber: #ffb81c;
   color-scheme: light dark;
+  font-family: Barlow, system-ui, sans-serif;
+  line-height: 1.4;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e131a;
+    --surface: #1a222d;
+    --ink: #eef1f4;
+    --muted: #a4afbd;
+    --line: #313c4b;
+    --blue: #8fb2ff;
+    --on-blue: #0e131a;
+    --gain: #5fd29b;
+    --loss: #ff9c93;
+    --sign: #05080c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
 }
 
 main {
-  max-width: 30rem;
+  max-width: 32rem;
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1rem 1rem calc(2rem + env(safe-area-inset-bottom));
 }
 
-button {
-  font: inherit;
-  padding: 0.75rem 1rem;
+h1,
+h2,
+h3,
+.totem-price,
+.figures strong {
+  font-family: "Barlow Semi Condensed", Barlow, sans-serif;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
-pre {
-  white-space: pre-wrap;
-  font-size: 0.8rem;
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3rem;
+  margin-bottom: 0.75rem;
 }
 
-label {
-  display: block;
-  margin: 0.5rem 0;
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
 }
 
 input,
-select {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
+select,
+button {
   font: inherit;
-  padding: 0.5rem;
+  color: inherit;
 }
 
-li {
-  margin-bottom: 1rem;
+input:not([type="radio"], [type="range"]),
+select {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+input[type="range"] {
+  width: 100%;
+  min-height: 2rem;
+  accent-color: var(--blue);
+}
+
+button {
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.link {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+}
+
+.danger {
+  color: var(--loss);
+}
+
+.primary {
+  position: sticky;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  width: 100%;
+  min-height: 3.5rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--blue);
+  color: var(--on-blue);
+  font-size: 1.15rem;
+}
+
+.panel {
+  margin-bottom: 0.75rem;
+  padding: 0.25rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.field {
+  display: block;
+  margin: 0.75rem 0;
+}
+
+.field > label,
+label.field {
+  font-weight: 600;
+}
+
+.field input[type="number"] {
+  font-weight: 400;
+}
+
+.note {
+  margin: 0.25rem 0;
+  color: var(--muted);
+}
+
+.note:empty {
+  display: none;
+}
+
+.joined {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chosen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.suggestions {
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestions button {
+  width: 100%;
+  margin-top: 0.25rem;
+  text-align: left;
+  font-weight: 400;
+}
+
+summary {
+  padding: 0.6rem 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+details label {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--line);
+}
+
+.segmented legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+}
+
+.segmented span {
+  display: block;
+  padding: 0.65rem;
+  border-radius: 0.55rem;
+  text-align: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented input:checked + span {
+  background: var(--surface);
+}
+
+.segmented input:focus-visible + span {
+  outline: 3px solid var(--blue);
+}
+
+.gauge {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  margin-top: 0.4rem;
+}
+
+.gauge span {
+  height: 1.25rem;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.gauge .full {
+  background: var(--blue);
+}
+
+.gauge .low {
+  background: var(--amber);
+}
+
+.totem {
+  margin-bottom: 0.75rem;
+  padding: 1.25rem;
+  border-radius: 1.25rem 1.25rem 0.5rem 0.5rem;
+  background: var(--sign);
+  color: #fff;
+}
+
+.totem h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.totem-price {
+  margin: 0.5rem 0 0;
+  color: var(--amber);
+  font-size: 4.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.totem-price small {
+  font-size: 1.25rem;
+}
+
+.totem-address {
+  margin: 0 0 0.75rem;
+}
+
+.totem dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid #38424f;
+}
+
+.totem dt {
+  color: #b6c0cc;
+}
+
+.totem dd {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.totem-go {
+  display: block;
+  margin-top: 1rem;
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  background: var(--amber);
+  color: #141a22;
+  text-align: center;
+  text-decoration: none;
 }
 
 .map {
-  height: 22rem;
+  height: 18rem;
   border-radius: 0.5rem;
   /* Keeps Leaflet layers from covering the rest of the page. */
   isolation: isolate;
@@ -48,17 +350,80 @@ li {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid #4b5563;
-  border-radius: 1rem;
+  border: 2px solid #55606f;
+  border-radius: 0.4rem;
   background: #fff;
-  color: #111;
-  font-size: 0.8rem;
-  font-weight: 600;
+  color: #141a22;
+  font-family: "Barlow Semi Condensed", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .station-pin.best {
-  border-color: #fff;
-  background: #14532d;
-  color: #fff;
+  border-color: var(--amber);
+  background: #141a22;
+  color: var(--amber);
+}
+
+.stations {
+  margin: 0.75rem 0;
+  padding: 0 1rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  list-style: none;
+}
+
+.stations li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 0;
+}
+
+.stations li + li {
+  border-top: 1px solid var(--line);
+}
+
+.stations h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.stations p {
+  margin: 0.1rem 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.figures {
+  display: flex;
+  flex: 0 0 8rem;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.figures strong {
+  font-size: 1.9rem;
+}
+
+.gain {
+  color: var(--gain);
+  font-weight: 600;
+}
+
+.loss {
+  color: var(--loss);
+  font-weight: 600;
+}
+
+.journal {
+  margin-top: 1.5rem;
+}
+
+pre {
+  white-space: pre-wrap;
+  font-size: 0.8rem;
 }

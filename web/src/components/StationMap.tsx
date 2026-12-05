@@ -32,9 +32,12 @@ interface Props {
   origin: Point;
   /** Sorted from the best to the worst. */
   stations: Station[];
+  destination?: Point | null;
+  /** Direct route, drawn when searching along a trip. */
+  path?: [number, number][] | undefined;
 }
 
-export function StationMap({ origin, stations }: Props) {
+export function StationMap({ origin, stations, destination, path }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
 
@@ -53,7 +56,7 @@ export function StationMap({ origin, stations }: Props) {
     const layer = L.layerGroup().addTo(current);
     const start: L.LatLngTuple = [origin.latitude, origin.longitude];
 
-    L.circleMarker(start, { radius: 8, color: "#fff", fillColor: "#2563eb", fillOpacity: 1 })
+    L.circleMarker(start, { radius: 8, color: "#fff", fillColor: "#1746a2", fillOpacity: 1 })
       .bindTooltip("Départ")
       .addTo(layer);
 
@@ -63,7 +66,7 @@ export function StationMap({ origin, stations }: Props) {
         icon: L.divIcon({
           className: best ? "station-pin best" : "station-pin",
           html: element("span", formatEuros(station.totalCost)),
-          iconSize: [68, 28],
+          iconSize: [72, 30],
         }),
         title: `${best ? "La plus rentable : " : ""}${station.address}, ${station.city}`,
         zIndexOffset: best ? 1000 : 0,
@@ -73,13 +76,27 @@ export function StationMap({ origin, stations }: Props) {
     });
 
     const points = stations.map((s): L.LatLngTuple => [s.latitude, s.longitude]);
+    if (path) {
+      L.polyline(path, { color: "#1746a2", weight: 5, opacity: 0.75 }).addTo(layer);
+      points.push(...path);
+    }
+    if (destination) {
+      L.circleMarker([destination.latitude, destination.longitude], {
+        radius: 8,
+        color: "#fff",
+        fillColor: "#141a22",
+        fillOpacity: 1,
+      })
+        .bindTooltip("Arrivée")
+        .addTo(layer);
+    }
     if (points.length) current.fitBounds([start, ...points], { padding: [40, 40], maxZoom: 15 });
     else current.setView(start, 13);
 
     return () => {
       layer.remove();
     };
-  }, [origin, stations]);
+  }, [origin, stations, destination, path]);
 
   return <div ref={container} className="map" aria-label="Carte des stations" role="region" />;
 }

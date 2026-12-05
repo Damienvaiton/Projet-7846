@@ -5,9 +5,17 @@ compter le carburant brûlé pour y aller.
 
 ## Calcul
 
-    litres du trajet = 2 × distance (km) × consommation (L/100 km) / 100
-    coût réel        = prix au litre × (litres voulus + litres du trajet)
-    gain             = coût réel de la station la plus proche − coût réel de la station
+    carburant en plus = km ajoutés × consommation (L/100 km) / 100
+    coût réel         = prix au litre × (litres à mettre + carburant en plus)
+    coût du temps     = minutes ajoutées × valeur d'une heure / 60   (facultatif)
+    gain              = (coût + temps) de la référence − (coût + temps) de la station
+
+- Autour de moi : les km ajoutés sont l'aller-retour.
+- Sur mon trajet : seul le détour compte.
+- Référence : la station qui ajoute le moins de route.
+- Seuil : le nombre de litres à partir duquel une station bat la référence.
+- Réservoir : les litres à mettre viennent de la jauge, et les stations hors de
+  portée sont écartées.
 
 ## Structure
 
@@ -58,28 +66,36 @@ allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse 
 
 ## API
 
-| Route               | Corps (JSON)                                                          |
-| ------------------- | --------------------------------------------------------------------- |
-| `POST /api/nearby`  | `latitude`, `longitude`, `fuel`, `consumption`, `liters`, `radiusKm`  |
-| `POST /api/geocode` | `query` (adresse)                                                     |
+| Route               | Corps (JSON)                                                    |
+| ------------------- | --------------------------------------------------------------- |
+| `POST /api/nearby`  | position, plein, `radiusKm` (1 à 30)                            |
+| `POST /api/route`   | position, plein, `destination`, `corridorKm` (1 à 10)           |
+| `POST /api/geocode` | `query` (adresse)                                               |
 
-`fuel` : `gazole`, `e10`, `sp95`, `sp98`, `e85` ou `gplc`. `radiusKm` : 1 à 30.
+- Position : `latitude`, `longitude` (aussi dans `destination`).
+- Plein : `fuel` (`gazole`, `e10`, `sp95`, `sp98`, `e85`, `gplc`), `consumption`,
+  `liters`, et en option `hourlyValue`, `rangeKm`.
+- Trajet : 400 km à vol d'oiseau au maximum.
 
 ## Données
 
 - Prix : « Prix des carburants en France, flux instantané v2 » (data.economie.gouv.fr).
   Les prix de plus de 30 jours sont écartés. Le flux ne donne pas ici les enseignes.
-- Distances : API d'itinéraire de l'IGN, pour les 8 meilleures stations et la plus
-  proche. Si elle échoue, la distance est estimée (vol d'oiseau × 1,3) et signalée.
-  La ressource se change avec `ROUTING_RESOURCE` (`bdtopo-osrm` par défaut).
+- Itinéraires : API de l'IGN, pour les stations les plus prometteuses (8 autour de
+  soi, 6 sur un trajet) et la référence. Si elle échoue autour de soi, la distance
+  est estimée et signalée. La ressource se change avec `ROUTING_RESOURCE`.
 - Adresses : API de géocodage de l'IGN.
+- Cartes : « Plan IGN ».
 
 Vérifier que ces services répondent : `npm run check:apis -w backend`.
 
 ## Vie privée
 
-La position n'est ni stockée ni journalisée. Elle est envoyée à l'IGN pour les
-distances ; le service des prix ne reçoit qu'un point arrondi à environ 1 km.
+Les positions ne sont ni stockées ni journalisées. Elles sont envoyées à l'IGN pour
+les itinéraires ; le service des prix ne reçoit que des points arrondis à environ
+1 km (répartis le long du trajet en mode « Sur mon trajet »). Le bouton « Y aller »
+ouvre Google Maps avec la station et, sur un trajet, l'arrivée. Les véhicules et les
+réglages restent sur l'appareil.
 La carte charge les fonds « Plan IGN » directement depuis l'appareil : l'IGN voit
 l'adresse IP et la zone affichée.
 
@@ -108,7 +124,7 @@ l'adresse IP et la zone affichée.
 
 ## À faire
 
-- [ ] Mode « sur mon trajet »
+- [ ] Hébergement en HTTPS
 - [ ] Noms des enseignes
-- [ ] Prise en compte du temps de trajet
+- [ ] Horaires et automate 24/24
 - [ ] Capacitor

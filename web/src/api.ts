@@ -13,7 +13,7 @@ export interface Point {
   longitude: number;
 }
 
-export interface Address extends Point {
+export interface Place extends Point {
   label: string;
 }
 
@@ -26,19 +26,31 @@ export interface Station extends Point {
   priceUpdatedAt: string | null;
   distanceKm: number;
   distanceSource: "road" | "estimate";
+  extraKm: number;
+  extraMin: number;
   totalCost: number;
+  timeCost: number;
   savings: number;
+  worthFromLiters: number | null;
 }
 
-export interface SearchSettings {
+export interface Trip {
+  distanceKm: number;
+  durationMin: number;
+  path: [number, number][];
+}
+
+export interface Refill {
   fuel: Fuel;
   consumption: number;
   liters: number;
-  radiusKm: number;
+  hourlyValue: number;
+  rangeKm: number;
 }
 
 const messages: Record<number, string> = {
   400: "Vérifie les valeurs saisies.",
+  422: "Trajet trop long : 400 km à vol d'oiseau au maximum.",
   429: "Trop de demandes, réessaie dans une minute.",
   502: "Le service de données ne répond pas, réessaie plus tard.",
 };
@@ -55,12 +67,22 @@ async function post<T>(path: string, body: object): Promise<T> {
   return (await response.json()) as T;
 }
 
-export const findNearby = (origin: Point, settings: SearchSettings) =>
-  post<{ stations: Station[] }>("/api/nearby", {
-    latitude: origin.latitude,
-    longitude: origin.longitude,
-    ...settings,
+const coordinates = ({ latitude, longitude }: Point) => ({ latitude, longitude });
+
+export const findNearby = (origin: Point, refill: Refill, radiusKm: number) =>
+  post<{ stations: Station[] }>("/api/nearby", { ...coordinates(origin), ...refill, radiusKm });
+
+export const findAlongRoute = (
+  origin: Point,
+  destination: Point,
+  refill: Refill,
+  corridorKm: number,
+) =>
+  post<{ stations: Station[]; route: Trip }>("/api/route", {
+    ...coordinates(origin),
+    destination: coordinates(destination),
+    ...refill,
+    corridorKm,
   });
 
-export const findAddresses = (query: string) =>
-  post<{ addresses: Address[] }>("/api/geocode", { query });
+export const findAddresses = (query: string) => post<{ addresses: Place[] }>("/api/geocode", { query });

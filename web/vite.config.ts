@@ -39,7 +39,10 @@ export default defineConfig(({ mode }) => ({
     cspMetaTag,
     VitePWA({
       registerType: "autoUpdate",
-      workbox: { navigateFallbackDenylist: [/^\/api\//] },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,png,woff2}"],
+        navigateFallbackDenylist: [/^\/api\//],
+      },
       manifest: {
         name: "Plein rentable",
         short_name: "Plein",
@@ -49,8 +52,8 @@ export default defineConfig(({ mode }) => ({
         start_url: "/",
         scope: "/",
         display: "standalone",
-        theme_color: "#14532d",
-        background_color: "#ffffff",
+        theme_color: "#141a22",
+        background_color: "#eef1f4",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png" },
