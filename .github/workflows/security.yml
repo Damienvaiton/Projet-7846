@@ -20,8 +20,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # Needed to publish the findings in the Security tab.
-      security-events: write
+      security-events: write # publishes the findings in the Security tab
     strategy:
       fail-fast: false
       matrix:
