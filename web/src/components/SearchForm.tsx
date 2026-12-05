@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import type { Place } from "../api";
 import type { Log } from "../geolocation";
+import { GPS_APPS, type Gps } from "../results";
 import type { Settings } from "../settings";
 import { PlaceField } from "./PlaceField";
 import { TankGauge } from "./TankGauge";
@@ -87,6 +88,19 @@ export function SearchForm(props: Props) {
             onChange={(e) => onSettings({ ...settings, avoidHighways: e.target.checked })}
           />
           Sans autoroute
+        </label>
+        <label className="field">
+          Ouvrir les itinéraires avec
+          <select
+            value={settings.gps}
+            onChange={(e) => onSettings({ ...settings, gps: e.target.value as Gps })}
+          >
+            {Object.entries(GPS_APPS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
         </label>
       </section>
 

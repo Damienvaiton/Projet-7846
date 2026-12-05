@@ -10,6 +10,8 @@ import {
   type Station,
   type Trip,
 } from "./api";
+import { ClosedNotice } from "./components/ClosedNotice";
+import { GpsNotice } from "./components/GpsNotice";
 import { HighwayNotice } from "./components/HighwayNotice";
 import { InstallButton } from "./components/InstallButton";
 import { OutOfStockNotice } from "./components/OutOfStockNotice";
@@ -19,6 +21,7 @@ import { StationList } from "./components/StationList";
 import { StationMap } from "./components/StationMap";
 import { Verdict } from "./components/Verdict";
 import { emptyPins, stationPins, stopPins } from "./pins";
+import type { Gps, Navigation } from "./results";
 import {
   isVehicle,
   litersInTank,
@@ -36,14 +39,16 @@ type Results = {
   /** Label of the searched fuel. */
   fuel: string;
   avoidHighways: boolean;
+  closedCount: number;
 } & (
   | { mode: "nearby"; stations: Station[]; destination: null; liters: number }
   | { mode: "route"; stations: Station[]; destination: Place; liters: number; trip: Trip }
   | { mode: "plan"; plan: RefuelPlan; destination: Place; startLiters: number }
 );
 
-function ResultsView({ results }: { results: Results }) {
-  const { origin, destination, outOfStock, fuel, avoidHighways } = results;
+function ResultsView({ results, gps }: { results: Results; gps: Gps }) {
+  const { origin, destination, outOfStock, fuel, avoidHighways, closedCount } = results;
+  const navigation: Navigation = { gps, avoidHighways };
   // Stable between renders, so that the map is not reframed each time.
   const pins = useMemo(() => {
     const main =
@@ -59,11 +64,29 @@ function ResultsView({ results }: { results: Results }) {
   const notice = (
     <>
       {avoidHighways && trip && <HighwayNotice highways={trip.highways} />}
+      <GpsNotice navigation={navigation} onTrip={results.mode === "route"} />
+      <ClosedNotice count={closedCount} />
       <OutOfStockNotice stations={outOfStock} fuel={fuel} alongRoute={results.mode !== "nearby"} />
     </>
   );
+  const shown =
+    results.mode !== "plan"
+      ? results.stations
+      : results.plan.feasible
+        ? results.plan.stops
+        : [];
   const map = (
-    <StationMap origin={origin} destination={destination} path={trip?.path} pins={pins} />
+    <>
+      <StationMap origin={origin} destination={destination} path={trip?.path} pins={pins} />
+      {[...shown, ...outOfStock].some((s) => s.brand) && (
+        <p className="note credit">
+          Enseignes : © les contributeurs{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+            OpenStreetMap
+          </a>
+        </p>
+      )}
+    </>
   );
 
   if (results.mode === "plan") {
@@ -71,7 +94,7 @@ function ResultsView({ results }: { results: Results }) {
       plan: results.plan,
       destination: results.destination,
       startLiters: results.startLiters,
-      avoidHighways,
+      navigation,
     };
     return (
       <>
@@ -92,7 +115,7 @@ function ResultsView({ results }: { results: Results }) {
           mode={mode}
           liters={liters}
           destination={destination}
-          avoidHighways={avoidHighways}
+          navigation={navigation}
         />
       )}
       {notice}
@@ -101,7 +124,7 @@ function ResultsView({ results }: { results: Results }) {
         stations={stations}
         mode={mode}
         destination={destination}
-        avoidHighways={avoidHighways}
+        navigation={navigation}
       />
     </>
   );
@@ -165,27 +188,40 @@ export function App() {
           { fuel, consumption, tank, startLiters, hourlyValue, avoidHighways },
           corridorKm,
         );
-        const { outOfStock } = plan;
-        found = { ...common, mode, plan, outOfStock, destination: destination!, startLiters };
+        const { outOfStock, closedCount } = plan;
+        found = { ...common, closedCount, mode, plan, outOfStock, destination: destination!, startLiters };
         log(`Plan de pleins en ${Date.now() - start} ms`);
       } else {
         if (mode === "route") {
-          const { stations, outOfStock, route } = await findAlongRoute(
+          const { stations, outOfStock, closedCount, route } = await findAlongRoute(
             origin,
             destination!,
             refill,
             corridorKm,
           );
           const to = destination!;
-          found = { ...common, mode, stations, outOfStock, trip: route, destination: to, liters };
+          found = {
+            ...common,
+            ...{ mode, stations, outOfStock, closedCount, liters },
+            trip: route,
+            destination: to,
+          };
         } else {
-          const { stations, outOfStock } = await findNearby(origin, refill, radiusKm);
-          found = { ...common, mode, stations, outOfStock, destination: null, liters };
+          const { stations, outOfStock, closedCount } = await findNearby(origin, refill, radiusKm);
+          found = {
+            ...common,
+            ...{ mode, stations, outOfStock, closedCount, liters },
+            destination: null,
+          };
         }
         log(`Recherche : ${found.stations.length} stations en ${Date.now() - start} ms`);
         // Shortages alone are still worth showing.
         if (!found.stations.length && !found.outOfStock.length) {
-          setMessage("Aucune station accessible : élargis la zone de recherche.");
+          setMessage(
+            found.closedCount
+              ? "Toutes les stations accessibles sont fermées à cette heure : élargis la zone."
+              : "Aucune station accessible : élargis la zone de recherche.",
+          );
           return;
         }
       }
@@ -213,7 +249,7 @@ export function App() {
       </header>
 
       {results ? (
-        <ResultsView results={results} />
+        <ResultsView results={results} gps={settings.gps} />
       ) : (
         <SearchForm
           settings={settings}

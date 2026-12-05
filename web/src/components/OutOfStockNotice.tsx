@@ -1,5 +1,6 @@
 import type { OutOfStock } from "../api";
 import { formatDate, formatKm } from "../format";
+import { stationName } from "../station";
 
 interface Props {
   stations: OutOfStock[];
@@ -18,15 +19,13 @@ export function OutOfStockNotice({ stations, fuel, alongRoute }: Props) {
       <h2>
         {count === 1 ? "1 station en rupture" : `${count} stations en rupture`} de {fuel}
       </h2>
-      <p>Elles sont écartées du résultat.</p>
+      <p>{count === 1 ? "Elle est écartée" : "Elles sont écartées"} du résultat.</p>
       <details>
-        <summary>Voir lesquelles</summary>
+        <summary>{count === 1 ? "Voir laquelle" : "Voir lesquelles"}</summary>
         <ul>
           {stations.map((s) => (
             <li key={s.id}>
-              <strong>
-                {s.address}, {s.city}
-              </strong>
+              <strong>{stationName(s)}</strong>
               <span>
                 {alongRoute
                   ? `Au km ${Math.round(s.distanceKm)} du trajet`

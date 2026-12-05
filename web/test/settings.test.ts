@@ -89,3 +89,11 @@ describe("motorway preference", () => {
     expect(parseSettings(null).avoidHighways).toBe(false);
   });
 });
+
+describe("directions application", () => {
+  it("is remembered, Google Maps by default", () => {
+    expect(parseSettings(JSON.stringify({ gps: "waze" })).gps).toBe("waze");
+    expect(parseSettings(JSON.stringify({ gps: "toString" })).gps).toBe("google");
+    expect(parseSettings(null).gps).toBe("google");
+  });
+});

@@ -1,4 +1,5 @@
 import { FUELS, type Fuel } from "./api";
+import { GPS_APPS, type Gps } from "./results";
 
 /** One full-to-full measure: liters put back and km driven since the last full tank. */
 export interface FillUp {
@@ -30,6 +31,8 @@ export interface Settings {
   hourlyValue: number;
   /** Routes, stations and directions without motorways. */
   avoidHighways: boolean;
+  /** Application opened by the directions links. */
+  gps: Gps;
 }
 
 const KEY = "settings-v2";
@@ -54,6 +57,7 @@ export const defaultSettings: Settings = {
   corridorKm: 3,
   hourlyValue: 0,
   avoidHighways: false,
+  gps: "google",
 };
 
 const within = (value: unknown, min: number, max: number): value is number =>
@@ -120,6 +124,7 @@ export function parseSettings(raw: string | null): Settings {
     corridorKm: pick("corridorKm", 1, 10),
     hourlyValue: pick("hourlyValue", 0, 200),
     avoidHighways: saved.avoidHighways === true,
+    gps: saved.gps && Object.hasOwn(GPS_APPS, saved.gps) ? saved.gps : defaultSettings.gps,
   };
 }
 

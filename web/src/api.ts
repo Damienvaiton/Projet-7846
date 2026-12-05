@@ -17,8 +17,16 @@ export interface Place extends Point {
   label: string;
 }
 
+/** State of a station when the driver gets there. */
+export type Opening =
+  | { state: "always" }
+  | { state: "open"; closesAt: string }
+  | { state: "unknown" };
+
 export interface StationPlace extends Point {
   id: string;
+  /** From OpenStreetMap, when known. */
+  brand: string | null;
   address: string;
   postalCode: string;
   city: string;
@@ -32,6 +40,7 @@ export interface OutOfStock extends StationPlace {
 }
 
 export interface Station extends StationPlace {
+  opening: Opening;
   pricePerLiter: number;
   priceUpdatedAt: string | null;
   distanceKm: number;
@@ -53,6 +62,7 @@ export interface Trip {
 }
 
 export interface Stop extends StationPlace {
+  opening: Opening;
   pricePerLiter: number;
   priceUpdatedAt: string | null;
   distanceSource: "road" | "estimate";
@@ -70,6 +80,8 @@ export type RefuelPlan = {
   route: Trip;
   reserveLiters: number;
   outOfStock: OutOfStock[];
+  /** Stations left out because they are closed when passing. */
+  closedCount: number;
 } & (
   | {
       feasible: true;
@@ -139,7 +151,7 @@ async function post<T>(
 const coordinates = ({ latitude, longitude }: Point) => ({ latitude, longitude });
 
 export const findNearby = (origin: Point, refill: Refill, radiusKm: number) =>
-  post<{ stations: Station[]; outOfStock: OutOfStock[] }>("/api/nearby", {
+  post<{ stations: Station[]; outOfStock: OutOfStock[]; closedCount: number }>("/api/nearby", {
     ...coordinates(origin),
     ...refill,
     radiusKm,
@@ -151,7 +163,7 @@ export const findAlongRoute = (
   refill: Refill,
   corridorKm: number,
 ) =>
-  post<{ stations: Station[]; outOfStock: OutOfStock[]; route: Trip }>(
+  post<{ stations: Station[]; outOfStock: OutOfStock[]; closedCount: number; route: Trip }>(
     "/api/route",
     { ...coordinates(origin), destination: coordinates(destination), ...refill, corridorKm },
     { tooLong: "Trajet de plus de 400 km à vol d'oiseau : utilise « Long trajet »." },

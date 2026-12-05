@@ -1,5 +1,6 @@
 import type { OutOfStock, Station, Stop } from "./api";
-import { formatDate, formatEuros, formatKm, formatLiters } from "./format";
+import { formatDate, formatEuros, formatKm, formatLiters, openingText } from "./format";
+import { stationName as name } from "./station";
 
 /** What the map shows for one station. */
 export interface Pin {
@@ -13,8 +14,6 @@ export interface Pin {
   kind: "station" | "best" | "stop" | "empty";
 }
 
-const name = (s: { address: string; city: string }) => `${s.address}, ${s.city}`;
-
 /** Stations sorted from the best to the worst. */
 export const stationPins = (stations: readonly Station[]): Pin[] =>
   stations.map((s, index) => ({
@@ -26,6 +25,7 @@ export const stationPins = (stations: readonly Station[]): Pin[] =>
     details: [
       `Coût réel : ${formatEuros(s.totalCost)}`,
       `${formatKm(s.distanceKm)}${s.distanceSource === "estimate" ? " (estimation)" : ""}`,
+      openingText(s.opening),
     ],
     kind: index === 0 ? "best" : "station",
   }));
@@ -37,7 +37,7 @@ export const stopPins = (stops: readonly Stop[]): Pin[] =>
     longitude: s.longitude,
     label: `${index + 1}`,
     title: `Arrêt ${index + 1} : ${name(s)}`,
-    details: [`Mettre ${formatLiters(s.liters)} (${formatEuros(s.cost)})`],
+    details: [`Mettre ${formatLiters(s.liters)} (${formatEuros(s.cost)})`, openingText(s.opening)],
     kind: "stop",
   }));
 

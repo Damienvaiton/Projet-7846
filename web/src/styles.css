@@ -161,7 +161,8 @@ label.field {
   font-weight: 600;
 }
 
-.field input[type="number"] {
+.field input[type="number"],
+.field select {
   font-weight: 400;
 }
 
@@ -337,6 +338,25 @@ details label {
   color: #141a22;
   text-align: center;
   text-decoration: none;
+}
+
+.stations p.opening,
+.itinerary p.opening {
+  color: var(--ink);
+}
+
+.stations p.unknown,
+.itinerary p.unknown {
+  color: var(--muted);
+}
+
+.totem .opening {
+  margin: -0.5rem 0 0.75rem;
+  color: #b6c0cc;
+}
+
+.credit {
+  font-size: 0.85rem;
 }
 
 .map {

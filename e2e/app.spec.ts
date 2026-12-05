@@ -83,3 +83,25 @@ test("fills the vehicle from the catalogue, then from a real measure", async ({ 
   await page.reload();
   await expect(page.getByLabel("Véhicule")).toContainText("RENAULT CLIO");
 });
+
+test("names the stations, skips closed ones and opens the chosen GPS", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Ouvrir les itinéraires avec").selectOption("waze");
+  await page.reload();
+  await expect(page.getByLabel("Ouvrir les itinéraires avec")).toHaveValue("waze");
+
+  await chooseAddress(page, "Départ", "Paris");
+  await page.getByRole("button", { name: "Trouver la meilleure station" }).click();
+
+  const verdict = page.getByRole("region", { name: "Station conseillée" });
+  await expect(verdict).toContainText(/Leclerc|TotalEnergies/);
+  await expect(verdict).toContainText(/Automate 24\/24|Horaires non communiqués/);
+  await expect(verdict.getByRole("link", { name: "Y aller" })).toHaveAttribute(
+    "href",
+    /^https:\/\/waze\.com\/ul\?ll=/,
+  );
+  await expect(page.getByText("1 station fermée à ton arrivée est écartée")).toBeVisible();
+  await expect(page.getByRole("link", { name: "OpenStreetMap" })).toBeVisible();
+  await expect(page.getByText("1 rue close")).toHaveCount(0);
+  expect(await noSidewaysScroll(page)).toBe(true);
+});

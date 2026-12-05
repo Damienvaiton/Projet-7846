@@ -38,10 +38,42 @@ La case « Sans autoroute », mémorisée sur l'appareil, s'applique aux trois r
 
 - les itinéraires et les détours sont calculés en interdisant les autoroutes à l'IGN ;
 - les stations des aires d'autoroute sont écartées ;
-- les liens Google Maps demandent aussi de les éviter.
+- les liens Google Maps demandent aussi de les éviter (pas les liens Waze).
 
 Si le service d'itinéraire emprunte tout de même une autoroute sur au moins 1 km, son
 numéro est affiché. Les péages hors autoroute ne sont pas évités.
+
+## Horaires et automates 24/24
+
+Une station fermée à l'heure où tu y arrives (en partant maintenant) n'est jamais
+proposée ; leur nombre est indiqué.
+
+- Une station avec automate 24/24 est toujours considérée ouverte.
+- Sinon, ses horaires du jour sont comparés à l'heure d'arrivée, en heure de Paris :
+  elle doit rester ouverte au moins 5 minutes après.
+- Sans horaires publiés, la station reste proposée, marquée « Horaires non
+  communiqués » : mieux vaut vérifier.
+- Les jours fériés et les fermetures exceptionnelles ne sont pas pris en compte.
+- Plan de pleins : l'heure de passage ne compte pas les pauses.
+
+## Enseignes
+
+Le nom (Leclerc, TotalEnergies…) vient d'OpenStreetMap, dont les stations portent
+l'identifiant du flux des prix. Le serveur télécharge toute la table en une requête
+(API Overpass), la garde dans `backend/.cache/` et la renouvelle chaque semaine.
+Si le service ne répond pas, la recherche fonctionne sans les noms (nouvel essai une
+heure plus tard). Une station absente d'OpenStreetMap s'affiche par son adresse.
+
+Données © les contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright),
+sous licence ODbL.
+
+## Google Maps ou Waze
+
+Le choix est mémorisé sur l'appareil. Un lien Waze ne désigne qu'un seul lieu :
+
+- sur un trajet, il mène à la station, puis il faut relancer la destination ;
+- pour un plan, les arrêts s'ouvrent un par un ;
+- « Sans autoroute » doit aussi être réglé dans Waze.
 
 ## Ruptures
 
@@ -126,6 +158,9 @@ allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse 
 | `POST /api/vehicles`| `query` (marque et modèle)                                      |
 | `POST /api/geocode` | `query` (adresse)                                               |
 
+Les trois recherches renvoient `brand` (ou `null`) et `closedCount`, et chaque station
+proposée son état à l'arrivée (`opening`).
+
 Limites par minute et par appareil : 20 recherches de stations ou plans (par route),
 30 recherches de voitures, 60 suggestions d'adresses, 120 requêtes au total.
 
@@ -140,7 +175,8 @@ Limites par minute et par appareil : 20 recherches de stations ou plans (par rou
 ## Données
 
 - Prix : « Prix des carburants en France, flux instantané v2 » (data.economie.gouv.fr).
-  Les prix de plus de 30 jours sont écartés. Le flux ne donne pas ici les enseignes.
+  Les prix de plus de 30 jours sont écartés. Les horaires viennent du même flux.
+- Enseignes : OpenStreetMap, par l'API Overpass.
 - Itinéraires : API de l'IGN, pour les stations les plus prometteuses (8 autour de
   soi, 6 sur un trajet) et la référence. Si elle échoue autour de soi, la distance
   est estimée et signalée. La ressource se change avec `ROUTING_RESOURCE`.
@@ -155,7 +191,8 @@ Vérifier que ces services répondent : `npm run check:apis -w backend`.
 Les positions ne sont ni stockées ni journalisées. Elles sont envoyées à l'IGN pour
 les itinéraires ; le service des prix ne reçoit que des points arrondis à environ
 1 km (répartis le long du trajet en mode « Sur mon trajet »). Le bouton « Y aller »
-ouvre Google Maps avec la station et, sur un trajet, l'arrivée. Les véhicules et les
+ouvre Google Maps avec la station et, sur un trajet, l'arrivée (Waze : la station
+seulement). La requête des enseignes est toujours la même : elle ne dit rien de toi. Les véhicules et les
 réglages (dont les mesures de consommation) restent sur l'appareil. La marque et le
 modèle saisis sont envoyés à l'ADEME. Le texte d'une adresse est envoyé à l'IGN pendant
 la saisie, pour les suggestions.
@@ -187,6 +224,4 @@ l'adresse IP et la zone affichée.
 ## À faire
 
 - [ ] Hébergement en HTTPS
-- [ ] Noms des enseignes
-- [ ] Horaires et automate 24/24
 - [ ] Capacitor

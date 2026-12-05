@@ -1,7 +1,9 @@
 import type { Point, Station } from "../api";
 import { formatDate, formatEuros, formatKm, formatPrice } from "../format";
-import { referenceStation, thresholdText } from "../results";
+import { referenceStation, thresholdText, type Navigation } from "../results";
+import { stationTitle, stationWhere } from "../station";
 import { DirectionsLink } from "./DirectionsLink";
+import { OpeningLine } from "./OpeningLine";
 
 function savingsText(savings: number) {
   if (savings > 0) return `${formatEuros(savings)} gagnés`;
@@ -15,10 +17,10 @@ interface Props {
   stations: Station[];
   mode: "nearby" | "route";
   destination: Point | null;
-  avoidHighways: boolean;
+  navigation: Navigation;
 }
 
-export function StationList({ stations, mode, destination, avoidHighways }: Props) {
+export function StationList({ stations, mode, destination, navigation }: Props) {
   const reference = referenceStation(stations);
 
   return (
@@ -26,10 +28,9 @@ export function StationList({ stations, mode, destination, avoidHighways }: Prop
       {stations.map((s) => (
         <li key={s.id}>
           <div>
-            <h3>{s.address}</h3>
-            <p>
-              {s.postalCode} {s.city}
-            </p>
+            <h3>{stationTitle(s)}</h3>
+            <p>{stationWhere(s)}</p>
+            <OpeningLine opening={s.opening} />
             <p>
               {mode === "route"
                 ? `Détour de ${formatKm(s.extraKm)}, à ${formatKm(s.distanceKm)} du départ`
@@ -40,7 +41,7 @@ export function StationList({ stations, mode, destination, avoidHighways }: Prop
             {s.priceUpdatedAt && (
               <p>Prix du {formatDate(s.priceUpdatedAt)}</p>
             )}
-            <DirectionsLink station={s} destination={destination} avoidHighways={avoidHighways} />
+            <DirectionsLink station={s} destination={destination} navigation={navigation} />
           </div>
           <div className="figures">
             <strong>{formatPrice(s.pricePerLiter)}</strong>

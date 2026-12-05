@@ -1,18 +1,37 @@
 import type { Point, Station } from "./api";
 
-function mapsUrl(avoidHighways: boolean): URL {
+export const GPS_APPS = { google: "Google Maps", waze: "Waze" } as const;
+export type Gps = keyof typeof GPS_APPS;
+
+/** How directions are opened. */
+export interface Navigation {
+  gps: Gps;
+  avoidHighways: boolean;
+}
+
+const at = (p: Point) => `${p.latitude},${p.longitude}`;
+
+function mapsUrl({ avoidHighways }: Navigation): URL {
   const url = new URL("https://www.google.com/maps/dir/?api=1");
   if (avoidHighways) url.searchParams.set("avoid", "highways");
   return url;
 }
 
+/** Waze links take one place only: no stop on the way, no motorway preference. */
+function wazeUrl(place: Point): string {
+  const url = new URL("https://waze.com/ul");
+  url.searchParams.set("ll", at(place));
+  url.searchParams.set("navigate", "yes");
+  return url.href;
+}
+
 export function directionsUrl(
   station: Point,
+  navigation: Navigation,
   destination?: Point | null,
-  avoidHighways = false,
 ): string {
-  const at = (p: Point) => `${p.latitude},${p.longitude}`;
-  const url = mapsUrl(avoidHighways);
+  if (navigation.gps === "waze") return wazeUrl(station);
+  const url = mapsUrl(navigation);
   url.searchParams.set("destination", at(destination ?? station));
   if (destination) url.searchParams.set("waypoints", at(station));
   return url.href;
@@ -20,19 +39,17 @@ export function directionsUrl(
 
 /**
  * The whole trip with its stops. Google Maps accepts 9 of them, fewer in some
- * phone browsers.
+ * phone browsers. With Waze, only a trip without stops fits in a link.
  */
 export function tripUrl(
   stops: readonly Point[],
   destination: Point,
-  avoidHighways = false,
-): string {
-  const url = mapsUrl(avoidHighways);
-  url.searchParams.set("destination", `${destination.latitude},${destination.longitude}`);
-  if (stops.length) {
-    const waypoints = stops.slice(0, 9).map((s) => `${s.latitude},${s.longitude}`);
-    url.searchParams.set("waypoints", waypoints.join("|"));
-  }
+  navigation: Navigation,
+): string | null {
+  if (navigation.gps === "waze") return stops.length ? null : wazeUrl(destination);
+  const url = mapsUrl(navigation);
+  url.searchParams.set("destination", at(destination));
+  if (stops.length) url.searchParams.set("waypoints", stops.slice(0, 9).map(at).join("|"));
   return url.href;
 }
 

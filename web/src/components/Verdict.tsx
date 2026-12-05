@@ -1,18 +1,20 @@
 import type { Point, Station } from "../api";
 import { formatEuros, formatKm, formatPrice } from "../format";
-import { referenceStation, thresholdText } from "../results";
+import { referenceStation, thresholdText, type Navigation } from "../results";
+import { stationTitle, stationWhere } from "../station";
 import { DirectionsLink } from "./DirectionsLink";
+import { OpeningLine } from "./OpeningLine";
 
 interface Props {
   stations: Station[];
   mode: "nearby" | "route";
   liters: number;
   destination: Point | null;
-  avoidHighways: boolean;
+  navigation: Navigation;
 }
 
 /** The answer, styled after a station price sign. */
-export function Verdict({ stations, mode, liters, destination, avoidHighways }: Props) {
+export function Verdict({ stations, mode, liters, destination, navigation }: Props) {
   const best = stations[0]!;
   const reference = referenceStation(stations)!;
   const stay = best.id === reference.id;
@@ -30,8 +32,11 @@ export function Verdict({ stations, mode, liters, destination, avoidHighways }: 
         <small> €/L</small>
       </p>
       <p className="totem-address">
-        {best.address}, {best.postalCode} {best.city}
+        <strong>{stationTitle(best)}</strong>
+        <br />
+        {stationWhere(best)}
       </p>
+      <OpeningLine opening={best.opening} />
       <dl>
         <div>
           <dt>Coût pour {liters} L</dt>
@@ -55,7 +60,7 @@ export function Verdict({ stations, mode, liters, destination, avoidHighways }: 
       <DirectionsLink
         station={best}
         destination={destination}
-        avoidHighways={avoidHighways}
+        navigation={navigation}
         className="totem-go"
       />
     </section>

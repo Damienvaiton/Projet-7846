@@ -1,12 +1,15 @@
 import type { Place, RefuelPlan } from "../api";
 import { formatEuros, formatKm, formatLiters, formatPrice } from "../format";
-import { directionsUrl, tripUrl } from "../results";
+import { tripUrl, type Navigation } from "../results";
+import { stationTitle, stationWhere } from "../station";
+import { DirectionsLink } from "./DirectionsLink";
+import { OpeningLine } from "./OpeningLine";
 
 interface Props {
   plan: RefuelPlan;
   destination: Place;
   startLiters: number;
-  avoidHighways: boolean;
+  navigation: Navigation;
 }
 
 function title(plan: RefuelPlan) {
@@ -16,7 +19,9 @@ function title(plan: RefuelPlan) {
 }
 
 /** The summary of the trip, styled like the other station price signs. */
-export function PlanSummary({ plan, destination, avoidHighways }: Props) {
+export function PlanSummary({ plan, destination, navigation }: Props) {
+  const whole = plan.feasible ? tripUrl(plan.stops, destination, navigation) : null;
+
   return (
     <section className="totem" aria-label="Plan de pleins">
       <h2>{title(plan)}</h2>
@@ -46,16 +51,15 @@ export function PlanSummary({ plan, destination, avoidHighways }: Props) {
           Tu peux aller jusqu'au km {plan.reachableKm} sur {Math.round(plan.route.distanceKm)} sans
           toucher à la réserve. Élargis l'écart au trajet ou vérifie le réservoir et la
           consommation.
+          {plan.closedCount > 0 && " Des stations seront fermées à ton passage."}
         </p>
       )}
-      {plan.feasible && (
-        <a
-          className="totem-go"
-          href={tripUrl(plan.stops, destination, avoidHighways)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {plan.stops.length ? "Ouvrir le trajet avec les arrêts" : "Ouvrir le trajet"}
+      {plan.feasible && !whole && (
+        <p>Avec Waze, ouvre les arrêts un par un avec « Y aller ».</p>
+      )}
+      {whole && (
+        <a className="totem-go" href={whole} target="_blank" rel="noreferrer">
+          {plan.feasible && plan.stops.length ? "Ouvrir le trajet avec les arrêts" : "Ouvrir le trajet"}
         </a>
       )}
     </section>
@@ -63,7 +67,7 @@ export function PlanSummary({ plan, destination, avoidHighways }: Props) {
 }
 
 /** The trip from start to end, one line per stop, in driving order. */
-export function PlanSteps({ plan, destination, startLiters, avoidHighways }: Props) {
+export function PlanSteps({ plan, destination, startLiters, navigation }: Props) {
   if (!plan.feasible) return null;
 
   return (
@@ -79,10 +83,9 @@ export function PlanSteps({ plan, destination, startLiters, avoidHighways }: Pro
               {index + 1}
             </span>
             <p className="where">Au km {Math.round(stop.alongKm)}</p>
-            <h3>{stop.address}</h3>
-            <p>
-              {stop.postalCode} {stop.city}
-            </p>
+            <h3>{stationTitle(stop)}</h3>
+            <p>{stationWhere(stop)}</p>
+            <OpeningLine opening={stop.opening} />
             <p className="amount">
               Mettre {formatLiters(stop.liters)}
               <span>{formatEuros(stop.cost)}</span>
@@ -95,13 +98,7 @@ export function PlanSteps({ plan, destination, startLiters, avoidHighways }: Pro
               Réservoir : {formatLiters(stop.arrivalLiters)} à l'arrivée à la pompe,{" "}
               {formatLiters(stop.departureLiters)} en repartant
             </p>
-            <a
-              href={directionsUrl(stop, null, avoidHighways)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Y aller
-            </a>
+            <DirectionsLink station={stop} navigation={navigation} />
           </li>
         ))}
         <li className="end">
@@ -112,6 +109,7 @@ export function PlanSteps({ plan, destination, startLiters, avoidHighways }: Pro
       <p className="note">
         {formatLiters(plan.reserveLiters)} de réserve ne sont jamais comptés. Un arrêt n'est ajouté
         que s'il fait gagner au moins 1 €. Prix actuels : ils peuvent changer pendant le trajet.
+        Horaires vérifiés pour un départ maintenant, sans pause.
       </p>
     </>
   );

@@ -20,10 +20,31 @@ const records = Array.from({ length: 20 }, (_, i) => {
       lat: paris.latitude + (lyon.latitude - paris.latitude) * ratio,
       lon: paris.longitude + (lyon.longitude - paris.longitude) * ratio + 0.01,
     },
+    // One card pump out of two; the others publish nothing, whatever the time.
+    horaires: JSON.stringify({ "@automate-24-24": i % 2 ? "" : "1" }),
     gazole_prix: 1.6 + ((i * 7) % 11) / 40,
     gazole_maj: now,
   };
 });
+
+const everyDayClosed = Array.from({ length: 7 }, (_, i) => ({ "@id": `${i + 1}`, "@ferme": "1" }));
+
+/** Next to Paris and closed all week. */
+const closed = {
+  id: 98,
+  adresse: "1 rue close",
+  cp: "75000",
+  ville: "Paris",
+  geom: { lat: paris.latitude + 0.02, lon: paris.longitude },
+  horaires: JSON.stringify({ jour: everyDayClosed }),
+  gazole_prix: 1.1,
+  gazole_maj: now,
+};
+
+/** Brands of the first stations. */
+const brands = records.slice(0, 12).map((s, i) => ({
+  tags: { "ref:FR:prix-carburants": `${s.id}`, brand: i % 2 ? "Leclerc" : "TotalEnergies" },
+}));
 
 /** Next to Paris and temporarily out of diesel. */
 const empty = {
@@ -71,9 +92,10 @@ const car = {
 const fakeFetch: Fetch = async (input) => {
   const url = new URL(String(input));
   if (url.pathname.endsWith("/records")) {
-    const results = [...records, empty];
+    const results = [...records, empty, closed];
     return Response.json({ total_count: results.length, results });
   }
+  if (url.pathname.endsWith("/interpreter")) return Response.json({ elements: brands });
   if (url.pathname.endsWith("/lines")) return Response.json({ results: [car] });
   if (url.pathname.endsWith("/itineraire")) return Response.json(itinerary(url));
   return Response.json(address(url));
