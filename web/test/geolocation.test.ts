@@ -25,15 +25,12 @@ describe("locate", () => {
     expect(geolocator.getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
-  it("retries with high accuracy after a timeout", async () => {
+  it("asks for high accuracy first, then accepts less", async () => {
     const geolocator = fakeGeolocator({ code: 3 }, position);
 
     await expect(locate(geolocator, () => {})).resolves.toBe(position);
-    expect(geolocator.getCurrentPosition).toHaveBeenLastCalledWith(
-      expect.any(Function),
-      expect.any(Function),
-      expect.objectContaining({ enableHighAccuracy: true }),
-    );
+    const options = geolocator.getCurrentPosition.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(options).toMatchObject([{ enableHighAccuracy: true }, { enableHighAccuracy: false }]);
   });
 
   it("does not retry when permission is denied", async () => {

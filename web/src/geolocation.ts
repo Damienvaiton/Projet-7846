@@ -9,10 +9,10 @@ const POSITION_UNAVAILABLE = 2;
 const TIMEOUT = 3;
 
 const attempts: { name: string; options: PositionOptions }[] = [
-  // Fast: Wi-Fi or mobile network, a recent position is good enough.
-  { name: "réseau", options: { enableHighAccuracy: false, timeout: 15_000, maximumAge: 60_000 } },
-  // Slower: GPS, for devices that cannot locate themselves through the network.
-  { name: "GPS", options: { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 } },
+  // Precise first: distances to stations matter, and an approximate fix can be km off.
+  { name: "précis", options: { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 } },
+  // Fallback: Wi-Fi or mobile network, a recent position is accepted.
+  { name: "approximatif", options: { enableHighAccuracy: false, timeout: 15_000, maximumAge: 60_000 } },
 ];
 
 const errorCode = (error: unknown) => (error as Partial<GeolocationPositionError>)?.code;
