@@ -13,14 +13,31 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 /** Older prices are too doubtful to be ranked. */
 const MAX_PRICE_AGE_MS = 30 * 24 * 3600 * 1000;
+/** A longer "temporary" shortage most likely means the fuel is no longer sold. */
+const MAX_SHORTAGE_AGE_MS = 90 * 24 * 3600 * 1000;
+/** Keeps the query URL short on long trips. */
+const CIRCLES_PER_QUERY = 15;
 
-export interface PricedStation extends Point {
+export interface StationPlace extends Point {
   id: string;
   address: string;
   postalCode: string;
   city: string;
+}
+
+export interface PricedStation extends StationPlace {
   pricePerLiter: number;
   priceUpdatedAt: string | null;
+}
+
+/** A station temporarily out of the wanted fuel. */
+export interface Shortage extends StationPlace {
+  since: string | null;
+}
+
+export interface Prices {
+  stations: PricedStation[];
+  shortages: Shortage[];
 }
 
 const page = z.object({
@@ -36,28 +53,48 @@ const stationFields = z.object({
   geom: z.object({ lat: z.number(), lon: z.number() }),
 });
 
-function toStation(record: Record<string, unknown>, fuel: Fuel): PricedStation | undefined {
+/** Fuel names of a list field, given either as an array or as a separated text. */
+const fuelList = (value: unknown) =>
+  (Array.isArray(value) ? value : typeof value === "string" ? value.split(/[;,]/) : []).map(
+    (name) => String(name).trim().toLowerCase(),
+  );
+
+const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+const olderThan = (date: string | null, ageMs: number) =>
+  date !== null && Date.now() - Date.parse(date) > ageMs;
+
+/** Adds the record to the stations selling the fuel, or to those out of it. */
+function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): void {
   const fields = stationFields.safeParse(record);
-  const price = z.coerce.number().positive().max(10).safeParse(record[`${fuel}_prix`] ?? undefined);
-  if (!fields.success || !price.success) return undefined;
-
-  const updatedAt = record[`${fuel}_maj`];
-  const priceUpdatedAt = typeof updatedAt === "string" ? updatedAt : null;
-  if (priceUpdatedAt && Date.now() - Date.parse(priceUpdatedAt) > MAX_PRICE_AGE_MS) {
-    return undefined;
-  }
-
+  if (!fields.success) return;
   const { id, adresse, cp, ville, geom } = fields.data;
-  return {
+  const place: StationPlace = {
     id,
     address: adresse,
     postalCode: cp,
     city: ville,
     latitude: geom.lat,
     longitude: geom.lon,
-    pricePerLiter: price.data,
-    priceUpdatedAt,
   };
+
+  const type = text(record[`${fuel}_rupture_type`])?.toLowerCase();
+  const temporary =
+    type === "temporaire" || fuelList(record["carburants_rupture_temporaire"]).includes(fuel);
+  const definitive =
+    type === "definitive" || fuelList(record["carburants_rupture_definitive"]).includes(fuel);
+  // Out of stock: never ranked, even if a price is still published.
+  if (temporary || definitive) {
+    const since = text(record[`${fuel}_rupture_debut`]);
+    if (temporary && !definitive && !olderThan(since, MAX_SHORTAGE_AGE_MS)) {
+      into.shortages.push({ ...place, since });
+    }
+    return;
+  }
+
+  const price = z.coerce.number().positive().max(10).safeParse(record[`${fuel}_prix`] ?? undefined);
+  const priceUpdatedAt = text(record[`${fuel}_maj`]);
+  if (!price.success || olderThan(priceUpdatedAt, MAX_PRICE_AGE_MS)) return;
+  into.stations.push({ ...place, pricePerLiter: price.data, priceUpdatedAt });
 }
 
 /** Rounded to about 1 km: exact positions are never sent to the price service. */
@@ -68,20 +105,14 @@ const round = (p: Point) => ({
 
 export function createFuelPrices(fetcher: Fetch) {
   // The source is refreshed every 10 minutes.
-  const cache = new TtlCache<PricedStation[]>(10 * 60_000);
+  const cache = new TtlCache<Prices>(10 * 60_000);
 
-  /** Current prices inside any of the circles (centers rounded here). */
-  async function inCircles(centers: readonly Point[], radiusKm: number, fuel: Fuel) {
-    // Only numbers and a fixed fuel name enter the query.
-    const circles = centers
-      .map(round)
-      .map((c) => `within_distance(geom, geom'POINT(${c.longitude} ${c.latitude})', ${radiusKm}km)`);
-    const where = `(${[...new Set(circles)].join(" or ")}) and ${fuel}_prix is not null`;
-
-    const cached = cache.get(where);
+  async function query(where: string, fuel: Fuel): Promise<Prices> {
+    const key = `${fuel} ${where}`;
+    const cached = cache.get(key);
     if (cached) return cached;
 
-    const stations: PricedStation[] = [];
+    const found: Prices = { stations: [], shortages: [] };
     for (let offset = 0; offset < MAX_PAGES * PAGE_SIZE; offset += PAGE_SIZE) {
       const url = new URL(DATASET_URL);
       url.searchParams.set("where", where);
@@ -90,15 +121,37 @@ export function createFuelPrices(fetcher: Fetch) {
 
       const parsed = page.safeParse(await getJson(fetcher, url));
       if (!parsed.success) throw new UpstreamError("fuel prices: unexpected format");
-      for (const record of parsed.data.results) {
-        const station = toStation(record, fuel);
-        if (station) stations.push(station);
-      }
+      for (const record of parsed.data.results) readRecord(record, fuel, found);
       if (offset + PAGE_SIZE >= parsed.data.total_count) break;
     }
-    cache.set(where, stations);
-    return stations;
+    cache.set(key, found);
+    return found;
   }
 
-  return inCircles;
+  /** Current prices and shortages inside any of the circles (centers rounded here). */
+  return async function inCircles(
+    centers: readonly Point[],
+    radiusKm: number,
+    fuel: Fuel,
+  ): Promise<Prices> {
+    // Only numbers enter the query.
+    const circles = [
+      ...new Set(
+        centers
+          .map(round)
+          .map((c) => `within_distance(geom, geom'POINT(${c.longitude} ${c.latitude})', ${radiusKm}km)`),
+      ),
+    ];
+
+    // Overlapping circles of different batches return the same stations twice.
+    const stations = new Map<string, PricedStation>();
+    const shortages = new Map<string, Shortage>();
+    for (let i = 0; i < circles.length; i += CIRCLES_PER_QUERY) {
+      const where = circles.slice(i, i + CIRCLES_PER_QUERY).join(" or ");
+      const found = await query(where, fuel);
+      for (const s of found.stations) stations.set(s.id, s);
+      for (const s of found.shortages) shortages.set(s.id, s);
+    }
+    return { stations: [...stations.values()], shortages: [...shortages.values()] };
+  };
 }

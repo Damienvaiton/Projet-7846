@@ -7,8 +7,9 @@ import type { Ranked } from "./profitability.js";
 import { createFuelPrices, FUELS } from "./services/fuel-prices.js";
 import { createGeocoding } from "./services/geocoding.js";
 import type { Fetch } from "./services/http.js";
-import { createRouting } from "./services/routing.js";
-import { createSearch, type Found } from "./services/search.js";
+import { createRouting, type Route } from "./services/routing.js";
+import { createSearch, type Found, type OutOfStock } from "./services/search.js";
+import { createVehicles } from "./services/vehicles.js";
 import type { Point } from "./services/geo.js";
 
 const point = {
@@ -36,6 +37,31 @@ const routeRequest = z.strictObject({
   ...refill,
   destination: z.strictObject(point),
   corridorKm: z.number().int().min(1).max(10),
+});
+
+const planRequest = z
+  .strictObject({
+    ...point,
+    destination: z.strictObject(point),
+    corridorKm: z.number().int().min(1).max(10),
+    fuel: z.enum(FUELS),
+    consumption: z.number().positive().max(50),
+    tank: z.number().min(3).max(200),
+    startLiters: z.number().min(0).max(200),
+    hourlyValue: z.number().min(0).max(200).default(0),
+  })
+  .refine((plan) => plan.startLiters <= plan.tank, {
+    message: "startLiters cannot exceed the tank size",
+    path: ["startLiters"],
+  });
+
+const vehicleRequest = z.strictObject({
+  query: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .regex(/^[\p{L}\p{N}]/u),
 });
 
 const geocodeRequest = z.strictObject({
@@ -68,6 +94,14 @@ const simplify = (path: Point[]) => {
     .filter((_, i) => i % step === 0 || i === path.length - 1)
     .map((p) => [p.latitude, p.longitude]);
 };
+
+const routeResponse = (route: Route) => ({
+  distanceKm: round2(route.distanceKm),
+  durationMin: Math.round(route.durationMin),
+  path: simplify(route.path),
+});
+
+const shortageResponse = (s: OutOfStock) => ({ ...s, distanceKm: round2(s.distanceKm) });
 
 // Requiring JSON also forces a CORS preflight on cross-origin browser calls.
 const requireJson: RequestHandler = (req, res, next) => {
@@ -110,6 +144,7 @@ export function createApp({
     (reason) => logger.warn({ reason }, "routing failed, distances estimated"),
   );
   const searchAddress = createGeocoding(fetcher);
+  const searchCars = createVehicles(fetcher);
 
   app.disable("x-powered-by");
   // Only a local proxy (Vite) may set the client address through X-Forwarded-For.
@@ -149,6 +184,7 @@ export function createApp({
   ];
   const searches = external(20);
   const suggestions = external(60);
+  const cars = external(30);
 
   app.post("/api/nearby", ...searches, async (req, res) => {
     const parsed = nearbyRequest.safeParse(req.body);
@@ -158,8 +194,15 @@ export function createApp({
     }
 
     const { latitude, longitude, radiusKm, ...options } = parsed.data;
-    const stations = await search.nearby({ latitude, longitude }, radiusKm, options);
-    res.json({ stations: stations.map(toResponse) });
+    const { stations, outOfStock } = await search.nearby(
+      { latitude, longitude },
+      radiusKm,
+      options,
+    );
+    res.json({
+      stations: stations.map(toResponse),
+      outOfStock: outOfStock.map(shortageResponse),
+    });
   });
 
   app.post("/api/route", ...searches, async (req, res) => {
@@ -170,20 +213,74 @@ export function createApp({
     }
 
     const { latitude, longitude, destination, corridorKm, ...options } = parsed.data;
-    const { route, stations } = await search.alongRoute(
+    const { route, stations, outOfStock } = await search.alongRoute(
       { latitude, longitude },
       destination,
       corridorKm,
       options,
     );
     res.json({
-      route: {
-        distanceKm: round2(route.distanceKm),
-        durationMin: Math.round(route.durationMin),
-        path: simplify(route.path),
-      },
+      route: routeResponse(route),
       stations: stations.map(toResponse),
+      outOfStock: outOfStock.map(shortageResponse),
     });
+  });
+
+  app.post("/api/plan", ...searches, async (req, res) => {
+    const parsed = planRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: z.prettifyError(parsed.error) });
+      return;
+    }
+
+    const { latitude, longitude, destination, corridorKm, ...car } = parsed.data;
+    const { route, result, reserveLiters, averagePrice, outOfStock } = await search.plan(
+      { latitude, longitude },
+      destination,
+      corridorKm,
+      car,
+    );
+    const base = {
+      route: routeResponse(route),
+      reserveLiters: round2(reserveLiters),
+      outOfStock: outOfStock.map(shortageResponse),
+    };
+    if (!result.feasible) {
+      res.json({ ...base, feasible: false, reachableKm: Math.floor(result.reachableKm) });
+      return;
+    }
+
+    const totalLiters = result.refuels.reduce((sum, r) => sum + r.liters, 0);
+    const totalCost = result.refuels.reduce((sum, r) => sum + r.cost, 0);
+    res.json({
+      ...base,
+      feasible: true,
+      arrivalLiters: round2(result.arrivalLiters),
+      totalLiters: round2(totalLiters),
+      totalCost: round2(totalCost),
+      // Compared with buying the same liters at the average price of the route.
+      savingsVsAverage:
+        averagePrice === null ? 0 : round2(averagePrice * totalLiters - totalCost),
+      stops: result.refuels.map(({ station, liters, cost, arrivalLiters, departureLiters }) => ({
+        ...station,
+        alongKm: round2(station.alongKm),
+        extraKm: round2(station.extraKm),
+        extraMin: Math.round(station.extraMin),
+        liters,
+        cost: round2(cost),
+        arrivalLiters,
+        departureLiters,
+      })),
+    });
+  });
+
+  app.post("/api/vehicles", ...cars, async (req, res) => {
+    const parsed = vehicleRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: z.prettifyError(parsed.error) });
+      return;
+    }
+    res.json({ vehicles: await searchCars(parsed.data.query) });
   });
 
   app.post("/api/geocode", ...suggestions, async (req, res) => {

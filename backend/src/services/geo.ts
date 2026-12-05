@@ -21,15 +21,20 @@ export const estimateRoadKm = (from: Point, to: Point) => haversineKm(from, to) 
 /** Rough driving time, at an average 40 km/h. */
 export const estimateMinutes = (km: number) => km * 1.5;
 
-/** Distance from a point to a path, in km (flat approximation, fine for a few km). */
-export function distanceToPathKm(point: Point, path: readonly Point[]): number {
+/**
+ * Nearest place of a path from a point (flat approximation, fine for a few km):
+ * how far off the path it is, and how far along the path that place is.
+ */
+export function projectOnPath(point: Point, path: readonly Point[]) {
   const scale = Math.cos(radians(point.latitude));
   const project = (p: Point) => ({
     x: (p.longitude - point.longitude) * 111.32 * scale,
     y: (p.latitude - point.latitude) * 110.57,
   });
 
-  let best = Infinity;
+  let offsetKm = Infinity;
+  let alongKm = 0;
+  let travelled = 0;
   for (let i = 0; i < path.length; i++) {
     const a = project(path[i]!);
     const b = project(path[i + 1] ?? path[i]!);
@@ -37,9 +42,14 @@ export function distanceToPathKm(point: Point, path: readonly Point[]): number {
     const dy = b.y - a.y;
     const length = dx * dx + dy * dy;
     const t = length ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / length)) : 0;
-    best = Math.min(best, Math.hypot(a.x + t * dx, a.y + t * dy));
+    const distance = Math.hypot(a.x + t * dx, a.y + t * dy);
+    if (distance < offsetKm) {
+      offsetKm = distance;
+      alongKm = travelled + t * Math.sqrt(length);
+    }
+    travelled += Math.sqrt(length);
   }
-  return best;
+  return { offsetKm, alongKm };
 }
 
 /** Points spread along a path, at most `stepKm` apart, both ends included. */
@@ -64,3 +74,16 @@ export function samplePath(path: readonly Point[], stepKm: number): Point[] {
   samples.push(path[path.length - 1]!);
   return samples;
 }
+
+/** Drops points closer than `minKm` to the previous kept one. Both ends stay. */
+export function thinPath(path: readonly Point[], minKm: number): Point[] {
+  const kept: Point[] = [];
+  for (const [i, point] of path.entries()) {
+    const last = kept[kept.length - 1];
+    if (!last || i === path.length - 1 || haversineKm(last, point) >= minKm) kept.push(point);
+  }
+  return kept;
+}
+
+export const pathLengthKm = (path: readonly Point[]) =>
+  path.reduce((sum, point, i) => (i ? sum + haversineKm(path[i - 1]!, point) : 0), 0);

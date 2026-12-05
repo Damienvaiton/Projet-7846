@@ -1,11 +1,14 @@
 import { rankStations, type Candidate, type Options, type Ranked } from "../profitability.js";
-import type { createFuelPrices, Fuel, PricedStation } from "./fuel-prices.js";
+import { planRefuels, reserveFor, type PlanStation } from "../refuel-plan.js";
+import type { createFuelPrices, Fuel, PricedStation, Shortage } from "./fuel-prices.js";
 import {
-  distanceToPathKm,
   estimateMinutes,
   estimateRoadKm,
   haversineKm,
+  pathLengthKm,
+  projectOnPath,
   samplePath,
+  thinPath,
   type Point,
 } from "./geo.js";
 import type { createRouting, Route } from "./routing.js";
@@ -24,6 +27,25 @@ export type Found = PricedStation &
   };
 
 const MAX_ROUTE_KM = 400;
+const MAX_PLAN_KM = 1_000;
+const MAX_SHORTAGES = 20;
+/** How many times a plan is redone after measuring its stops on real roads. */
+const PLAN_MEASURES = 3;
+
+export interface PlanOptions {
+  fuel: Fuel;
+  /** L/100 km */
+  consumption: number;
+  tank: number;
+  startLiters: number;
+  hourlyValue: number;
+}
+
+/** A station out of stock, with how far it is from the origin, in km. */
+export type OutOfStock = Shortage & { distanceKm: number };
+
+const closestFirst = (shortages: OutOfStock[]) =>
+  shortages.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, MAX_SHORTAGES);
 
 export class TripTooLongError extends Error {
   readonly status = 422;
@@ -70,10 +92,19 @@ export function createSearch(
   }
 
   /** Round trip from the origin. */
-  async function nearby(origin: Point, radiusKm: number, options: SearchOptions) {
+  async function nearby(
+    origin: Point,
+    radiusKm: number,
+    options: SearchOptions,
+  ): Promise<{ stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
     // 1 km margin for the rounding of the center, then exact filtering here.
     const prices = await findPrices([origin], radiusKm + 1, options.fuel);
-    const estimated = prices
+    const outOfStock = closestFirst(
+      prices.shortages
+        .filter((s) => haversineKm(origin, s) <= radiusKm)
+        .map((s) => ({ ...s, distanceKm: estimateRoadKm(origin, s) })),
+    );
+    const estimated = prices.stations
       .filter((s) => haversineKm(origin, s) <= radiusKm)
       .map((s): Found => {
         const distanceKm = estimateRoadKm(origin, s);
@@ -86,7 +117,7 @@ export function createSearch(
         };
       });
 
-    return rankMeasured(estimated, options, 8, async (station) => {
+    const stations = await rankMeasured(estimated, options, 8, async (station) => {
       const { distanceKm, durationMin } = await route(origin, station);
       return {
         ...station,
@@ -96,6 +127,59 @@ export function createSearch(
         distanceSource: "road",
       };
     });
+    return { stations, outOfStock };
+  }
+
+  /** Real detour through a station, compared with the direct route. */
+  async function detour(origin: Point, station: Point, destination: Point, base: Route) {
+    const [there, onwards] = await Promise.all([route(origin, station), route(station, destination)]);
+    return {
+      distanceKm: there.distanceKm,
+      extraKm: Math.max(0, there.distanceKm + onwards.distanceKm - base.distanceKm),
+      extraMin: Math.max(0, there.durationMin + onwards.durationMin - base.durationMin),
+      distanceSource: "road" as const,
+    };
+  }
+
+  /**
+   * Route, then the stations and shortages within `corridorKm` of it, each with
+   * its position along the route.
+   */
+  async function corridor(
+    origin: Point,
+    destination: Point,
+    corridorKm: number,
+    fuel: Fuel,
+    { maxKm, minStepKm, maxCircles }: { maxKm: number; minStepKm: number; maxCircles: number },
+  ) {
+    if (haversineKm(origin, destination) > maxKm) throw new TripTooLongError("trip too long");
+    const base = await route(origin, destination, true);
+
+    // Circles large enough to cover the whole corridor.
+    const step = Math.max(minStepKm, base.distanceKm / maxCircles);
+    const radius = Math.ceil(Math.hypot(corridorKm, step / 2) + 1);
+    const prices = await findPrices(samplePath(base.path, step), radius, fuel);
+
+    // Enough detail to locate stations, light enough to compare hundreds of them.
+    const path = thinPath(base.path, 0.2);
+    // Positions along the drawn path, stretched to the road distance.
+    const stretch = base.distanceKm / (pathLengthKm(path) || 1);
+    const within = <T extends Point>(items: T[]) =>
+      items.flatMap((item) => {
+        const { offsetKm, alongKm } = projectOnPath(item, path);
+        if (offsetKm > corridorKm) return [];
+        const extraKm = 2 * offsetKm * 1.3;
+        return [{ item, alongKm: alongKm * stretch, extraKm }];
+      });
+
+    return {
+      base,
+      stations: within(prices.stations),
+      outOfStock: within(prices.shortages).map(({ item, alongKm }) => ({
+        ...item,
+        distanceKm: alongKm,
+      })),
+    };
   }
 
   /** Stations along the way: only the detour counts. */
@@ -104,44 +188,98 @@ export function createSearch(
     destination: Point,
     corridorKm: number,
     options: SearchOptions,
-  ): Promise<{ route: Route; stations: Ranked<Found>[] }> {
-    if (haversineKm(origin, destination) > MAX_ROUTE_KM) {
-      throw new TripTooLongError("trip too long");
-    }
-    const base = await route(origin, destination, true);
-
-    // At most about 30 circles, large enough to cover the whole corridor.
-    const step = Math.max(5, base.distanceKm / 30);
-    const radius = Math.ceil(Math.hypot(corridorKm, step / 2) + 1);
-    const prices = await findPrices(samplePath(base.path, step), radius, options.fuel);
-
-    const estimated = prices.flatMap((s): Found[] => {
-      const offset = distanceToPathKm(s, base.path);
-      if (offset > corridorKm) return [];
-      const extraKm = 2 * offset * 1.3;
-      return [
-        {
-          ...s,
-          distanceKm: estimateRoadKm(origin, s),
-          extraKm,
-          extraMin: estimateMinutes(extraKm),
-          distanceSource: "estimate",
-        },
-      ];
+  ): Promise<{ route: Route; stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
+    const found = await corridor(origin, destination, corridorKm, options.fuel, {
+      maxKm: MAX_ROUTE_KM,
+      minStepKm: 5,
+      maxCircles: 30,
     });
+    const estimated = found.stations.map(
+      ({ item, extraKm }): Found => ({
+        ...item,
+        distanceKm: estimateRoadKm(origin, item),
+        extraKm,
+        extraMin: estimateMinutes(extraKm),
+        distanceSource: "estimate",
+      }),
+    );
 
-    const stations = await rankMeasured(estimated, options, 6, async (station) => {
-      const [there, onwards] = await Promise.all([route(origin, station), route(station, destination)]);
-      return {
-        ...station,
-        distanceKm: there.distanceKm,
-        extraKm: Math.max(0, there.distanceKm + onwards.distanceKm - base.distanceKm),
-        extraMin: Math.max(0, there.durationMin + onwards.durationMin - base.durationMin),
-        distanceSource: "road",
-      };
-    });
-    return { route: base, stations };
+    const stations = await rankMeasured(estimated, options, 6, async (station) => ({
+      ...station,
+      ...(await detour(origin, station, destination, found.base)),
+    }));
+    return { route: found.base, stations, outOfStock: closestFirst(found.outOfStock) };
   }
 
-  return { nearby, alongRoute };
+  /** Where to stop on a long trip, and how much to buy at each stop. */
+  async function plan(
+    origin: Point,
+    destination: Point,
+    corridorKm: number,
+    { fuel, ...car }: PlanOptions,
+  ) {
+    const found = await corridor(origin, destination, corridorKm, fuel, {
+      maxKm: MAX_PLAN_KM,
+      minStepKm: 20,
+      maxCircles: 60,
+    });
+    let candidates = found.stations.map(
+      ({ item, alongKm, extraKm }): PricedStation & PlanStation & Pick<Found, "distanceSource"> => ({
+        ...item,
+        alongKm,
+        extraKm,
+        extraMin: estimateMinutes(extraKm),
+        distanceSource: "estimate",
+      }),
+    );
+    const reserveLiters = reserveFor(car.tank);
+    const tried = new Set<string>();
+
+    // Plans with estimated detours, measures the chosen stops, then plans again:
+    // a station across a motorway can be much farther than it looks.
+    for (let round = 0; ; round++) {
+      const result = planRefuels(candidates, {
+        totalKm: found.base.distanceKm,
+        consumption: car.consumption,
+        tankLiters: car.tank,
+        startLiters: car.startLiters,
+        reserveLiters,
+        hourlyValue: car.hourlyValue,
+      });
+      const pending = result.feasible
+        ? result.refuels.map((r) => r.station).filter((s) => !tried.has(s.id))
+        : [];
+
+      if (!pending.length || round === PLAN_MEASURES) {
+        const prices = candidates.map((s) => s.pricePerLiter);
+        return {
+          route: found.base,
+          result,
+          reserveLiters,
+          averagePrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
+          outOfStock: found.outOfStock.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 50),
+        };
+      }
+
+      const measured = new Map<string, Awaited<ReturnType<typeof detour>>>();
+      await Promise.all(
+        pending.map(async (station) => {
+          tried.add(station.id);
+          try {
+            measured.set(station.id, await detour(origin, station, destination, found.base));
+          } catch (error) {
+            onRoutingFailure(error instanceof Error ? error.message : "unknown");
+          }
+        }),
+      );
+      candidates = candidates.map((s) => {
+        const real = measured.get(s.id);
+        if (!real) return s;
+        const { extraKm, extraMin, distanceSource } = real;
+        return { ...s, extraKm, extraMin, distanceSource };
+      });
+    }
+  }
+
+  return { nearby, alongRoute, plan };
 }

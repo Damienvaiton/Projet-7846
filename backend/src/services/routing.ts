@@ -60,7 +60,9 @@ export function createRouting(
         getSteps: "false",
       }).toString();
 
-      const parsed = answer.safeParse(await getJson(fetcher, url, 6_000));
+      // A long route with its geometry takes longer to answer.
+      const timeoutMs = withPath ? 10_000 : 6_000;
+      const parsed = answer.safeParse(await getJson(fetcher, url, timeoutMs));
       if (!parsed.success) throw new UpstreamError("routing: unexpected format");
       const { distance, duration, geometry } = parsed.data;
       const path = withPath

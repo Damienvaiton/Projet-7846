@@ -27,13 +27,20 @@ const records = [
 const destination = { latitude: 49.0366, longitude: 2.3522 };
 const destinationParam = "2.3522,49.0366";
 
+/** Temporarily out of diesel, with an old price still published. */
+const empty = {
+  ...record(5, 48.87, 1.0),
+  gazole_rupture_type: "temporaire",
+  gazole_rupture_debut: new Date().toISOString(),
+};
+
 /** Fake public services. Road distances: 2 km to the near station, 12 km to the far one. */
-function fakeFetch({ routing = true, prices = true } = {}) {
+function fakeFetch({ routing = true, prices = true, stations = records as object[] } = {}) {
   return vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/records")) {
       return prices
-        ? Response.json({ total_count: records.length, results: records })
+        ? Response.json({ total_count: stations.length, results: stations })
         : new Response("down", { status: 503 });
     }
     if (url.pathname.endsWith("/itineraire")) {
@@ -172,6 +179,99 @@ describe("POST /api/route", () => {
     const response = await post("/api/route", { ...trip, destination: { ...destination, x: 1 } });
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("shortages", () => {
+  const stations = [
+    ...records,
+    empty,
+    // Fuel no longer sold: neither ranked nor reported.
+    { ...record(6, 48.865, 1.0), gazole_rupture_type: "definitive" },
+    // "Temporary" for a year: not reported either.
+    { ...empty, id: 7, gazole_rupture_debut: "2020-01-01T00:00:00Z" },
+    { ...record(8, 48.862, 1.0), carburants_rupture_temporaire: "SP95;Gazole" },
+  ];
+  const app = () => createApp({ fetcher: fakeFetch({ stations }) as Fetch });
+
+  it("reports them apart and never ranks them", async () => {
+    const response = await post("/api/nearby", search, app());
+
+    expect(response.body.stations.map((s: { id: string }) => s.id)).toEqual(["2", "1"]);
+    expect(response.body.outOfStock.map((s: { id: string }) => s.id)).toEqual(["8", "5"]);
+  });
+
+  it("ignores a shortage of another fuel", async () => {
+    const response = await post(
+      "/api/nearby",
+      { ...search, fuel: "e10" },
+      createApp({
+        fetcher: fakeFetch({ stations: [{ ...empty, e10_prix: 1.8 }] }) as Fetch,
+      }),
+    );
+
+    expect(response.body.outOfStock).toEqual([]);
+    expect(response.body.stations).toHaveLength(1);
+  });
+});
+
+describe("POST /api/plan", () => {
+  // 20 km at 20 L/100 km burn 4 L; the reserve of a 10 L tank is 3 L.
+  const plan = {
+    ...origin,
+    destination,
+    corridorKm: 3,
+    fuel: "gazole",
+    consumption: 20,
+    tank: 10,
+    startLiters: 5,
+  };
+
+  it("chooses the stops and measures them on real roads", async () => {
+    const response = await post("/api/plan", plan);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ feasible: true, reserveLiters: 3 });
+    expect(response.body.stops).toHaveLength(1);
+    expect(response.body.stops[0]).toMatchObject({ distanceSource: "road" });
+    expect(response.body.totalLiters).toBe(response.body.stops[0].liters);
+    expect(response.body.arrivalLiters).toBeGreaterThanOrEqual(3);
+  });
+
+  it("needs no stop with enough fuel", async () => {
+    const response = await post("/api/plan", { ...plan, startLiters: 10 });
+
+    expect(response.body).toMatchObject({ feasible: true, stops: [], totalCost: 0 });
+  });
+
+  it("says when no station allows the trip", async () => {
+    const app = createApp({ fetcher: fakeFetch({ stations: [empty] }) as Fetch });
+    const response = await post("/api/plan", plan, app);
+
+    expect(response.body).toMatchObject({ feasible: false, reachableKm: 10 });
+    expect(response.body.outOfStock).toHaveLength(1);
+  });
+
+  it.each([
+    ["more fuel than the tank holds", { ...plan, startLiters: 20 }],
+    ["a missing tank size", { ...plan, tank: undefined }],
+    ["an unknown field", { ...plan, liters: 40 }],
+  ])("rejects %s", async (_label, body) => {
+    expect((await post("/api/plan", body)).status).toBe(400);
+  });
+});
+
+describe("POST /api/vehicles", () => {
+  const cars = vi.fn(async () => Response.json({ results: [] })) as unknown as Fetch;
+
+  it("searches the car catalogue", async () => {
+    const response = await post("/api/vehicles", { query: "clio" }, createApp({ fetcher: cars }));
+
+    expect(response.body).toEqual({ vehicles: [] });
+  });
+
+  it("rejects an invalid query", async () => {
+    expect((await post("/api/vehicles", { query: "*" })).status).toBe(400);
   });
 });
 
