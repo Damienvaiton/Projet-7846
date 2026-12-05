@@ -1,39 +1,85 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { app } from "../src/app.js";
+import { createApp } from "../src/app.js";
+
+const validBody = {
+  consumption: 6,
+  liters: 40,
+  stations: [
+    { id: "A", pricePerLiter: 1.75, distanceKm: 2 },
+    { id: "B", pricePerLiter: 1.69, distanceKm: 12 },
+  ],
+};
+
+const compare = (body: string | object) =>
+  request(createApp()).post("/api/compare").set("Content-Type", "application/json").send(body);
 
 describe("POST /api/compare", () => {
   it("returns ranked stations with amounts rounded to cents", async () => {
-    const response = await request(app)
-      .post("/api/compare")
-      .send({
-        consumption: 6,
-        liters: 40,
-        stations: [
-          { id: "A", pricePerLiter: 1.75, distanceKm: 2 },
-          { id: "B", pricePerLiter: 1.69, distanceKm: 12 },
-        ],
-      });
+    const response = await compare(validBody);
 
     expect(response.status).toBe(200);
     expect(response.body.stations[0]).toMatchObject({ id: "B", totalCost: 70.03, savings: 0.39 });
   });
 
   it("rejects invalid parameters", async () => {
-    const response = await request(app)
-      .post("/api/compare")
-      .send({ consumption: -1, liters: 40, stations: [] });
+    const response = await compare({ consumption: -1, liters: 40, stations: [] });
 
     expect(response.status).toBe(400);
   });
 
-  it("rejects malformed JSON", async () => {
-    const response = await request(app)
-      .post("/api/compare")
-      .set("Content-Type", "application/json")
-      .send("{oops");
+  it("rejects unknown fields", async () => {
+    const response = await compare({ ...validBody, admin: true });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects malformed JSON without leaking details", async () => {
+    const response = await compare("{oops");
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: "Invalid request" });
+  });
+
+  it("rejects a non-JSON content type", async () => {
+    const response = await request(createApp())
+      .post("/api/compare")
+      .set("Content-Type", "text/plain")
+      .send("hello");
+
+    expect(response.status).toBe(415);
+  });
+
+  it("rejects an oversized body", async () => {
+    const response = await compare({ ...validBody, padding: "x".repeat(40_000) });
+
+    expect(response.status).toBe(413);
+  });
+});
+
+describe("hardening", () => {
+  it("sends security headers", async () => {
+    const { headers } = await request(createApp()).get("/api/health");
+
+    expect(headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["cache-control"]).toBe("no-store");
+    expect(headers["x-powered-by"]).toBeUndefined();
+  });
+
+  it("limits the request rate", async () => {
+    const app = createApp({ requestsPerMinute: 2 });
+    await request(app).get("/api/health");
+    await request(app).get("/api/health");
+    const response = await request(app).get("/api/health");
+
+    expect(response.status).toBe(429);
+  });
+
+  it("answers unknown routes in JSON", async () => {
+    const response = await request(createApp()).get("/nope");
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: "Not found" });
   });
 });

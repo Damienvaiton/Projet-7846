@@ -24,7 +24,7 @@ Node.js 22.19 ou plus récent (Node 22, 24 ou 26+).
     npm run dev:backend   # terminal 1, http://127.0.0.1:3000
     npm run dev:web       # terminal 2, http://localhost:5173
 
-Vérifications : `npm run typecheck`, `npm test`, `npm run build`.
+Vérifications : `npm run typecheck`, `npm test`, `npm run build`, `npm run audit`.
 
 ## Tester sur le téléphone
 
@@ -38,7 +38,8 @@ La géolocalisation et l'installation de la PWA demandent le HTTPS.
    Réglages > Général > Informations > Réglages des certificats.
 3. Sur le même Wi-Fi, ouvrir l'adresse « Network » affichée, en `https://`.
 
-Ne jamais partager `rootCA-key.pem`.
+Ne jamais partager `rootCA-key.pem`. Utiliser ce mode seulement sur un réseau de
+confiance, et retirer le certificat du téléphone après le développement.
 
 Pour tester l'installation (service worker) :
 `npm run build`, puis `npm run preview:phone -w web`.
@@ -58,7 +59,24 @@ Pour tester l'installation (service worker) :
 }
 ```
 
-Les stations reviennent classées par coût réel.
+Les stations reviennent classées par coût réel (`tripLiters`, `totalCost`,
+`savings`). `consumption` est en L/100 km.
+
+## Sécurité
+
+- API : en-têtes Helmet, 60 requêtes par minute et par appareil, JSON seulement
+  (32 Ko max), champs inconnus refusés, aucune trace interne dans les réponses.
+- API à l'écoute sur `127.0.0.1` uniquement.
+- Web : Content-Security-Policy dans la page construite. Les autres en-têtes ne
+  sont posés que par Vite : à reproduire chez l'hébergeur en production.
+- Avant une mise en production : revoir `trust proxy` et la limite de requêtes
+  selon l'hébergement.
+
+## Conventions
+
+- Code, noms de fichiers et commits en anglais (Conventional Commits).
+- Fichiers en `kebab-case`, composants React en `PascalCase`.
+- Textes affichés à l'utilisateur et documentation en français.
 
 ## À faire
 

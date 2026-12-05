@@ -1,13 +1,38 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import mkcert from "vite-plugin-mkcert";
 import { VitePWA } from "vite-plugin-pwa";
+
+const csp = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+
+const securityHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "geolocation=(self), camera=(), microphone=()",
+};
+
+// Also written into the built page, so it applies whatever serves the files.
+// Not used in dev: React hot reload needs inline scripts.
+const cspMetaTag: Plugin = {
+  name: "csp-meta-tag",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "meta",
+      attrs: { "http-equiv": "Content-Security-Policy", content: csp },
+      injectTo: "head-prepend",
+    },
+  ],
+};
 
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    cspMetaTag,
     VitePWA({
       registerType: "autoUpdate",
+      workbox: { navigateFallbackDenylist: [/^\/api\//] },
       manifest: {
         name: "Plein rentable",
         short_name: "Plein",
@@ -26,6 +51,14 @@ export default defineConfig(({ mode }) => ({
     mode === "phone" && mkcert(),
   ],
   server: {
-    proxy: { "/api": "http://127.0.0.1:3000" },
+    headers: securityHeaders,
+    // xfwd: lets the API rate limit each device separately.
+    proxy: { "/api": { target: "http://127.0.0.1:3000", xfwd: true } },
+  },
+  preview: {
+    headers: {
+      ...securityHeaders,
+      "Content-Security-Policy": `${csp}; frame-ancestors 'none'`,
+    },
   },
 }));
