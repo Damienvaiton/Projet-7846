@@ -64,6 +64,13 @@ Pour tester l'installation (service worker) :
 Les stations reviennent classées par coût réel (`tripLiters`, `totalCost`,
 `savings`). `consumption` est en L/100 km.
 
+## Journaux
+
+- Backend : une ligne JSON par requête dans le terminal (méthode, chemin, statut,
+  durée). Niveau réglable avec `LOG_LEVEL`.
+- Web : section « Journal » en bas de la page (et console du navigateur).
+- Ni la position, ni les corps de requête, ni les adresses IP n'y sont écrits.
+
 ## Sécurité
 
 - API : en-têtes Helmet, 60 requêtes par minute et par appareil, JSON seulement

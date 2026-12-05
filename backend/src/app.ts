@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler, type RequestHandler } from "express"
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { z } from "zod";
+import { createLogger, requestLogger } from "./logger.js";
 import { rankStations } from "./profitability.js";
 
 // Strict objects: unknown fields are rejected, not silently ignored.
@@ -32,18 +33,20 @@ const requireJson: RequestHandler = (req, res, next) => {
 };
 
 // Malformed JSON, oversized body, etc.: JSON answer without internal details.
-const handleError: ErrorRequestHandler = (err, _req, res, _next) => {
+const handleError: ErrorRequestHandler = (err, req, res, _next) => {
   const status = typeof err?.status === "number" ? err.status : 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500) req.log.error({ err }, "unhandled error");
   res.status(status).json({ error: status >= 500 ? "Internal error" : "Invalid request" });
 };
 
-export function createApp({ requestsPerMinute = 60 } = {}) {
+export function createApp({ requestsPerMinute = 60, logger = createLogger() } = {}) {
   const app = express();
 
   app.disable("x-powered-by");
   // Only a local proxy (Vite) may set the client address through X-Forwarded-For.
   app.set("trust proxy", "loopback");
+  // First, so that rejected requests are logged too.
+  app.use(requestLogger(logger));
 
   // JSON API: no content may be loaded or framed.
   app.use(

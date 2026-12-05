@@ -14,7 +14,7 @@
     "dev:web": "npm run dev -w web",
     "dev:phone": "npm run dev:phone -w web",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test -w backend",
+    "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces",
     "audit": "npm audit --audit-level=low"
   },

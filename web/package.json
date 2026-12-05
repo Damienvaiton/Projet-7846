@@ -7,7 +7,8 @@
     "dev:phone": "vite --host --mode phone",
     "build": "tsc && vite build",
     "preview:phone": "vite preview --host --mode phone",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
@@ -16,7 +17,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-mkcert": "^2.1.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "react": "^19.3.1",

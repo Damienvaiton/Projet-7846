@@ -13,3 +13,8 @@ button {
   font: inherit;
   padding: 0.75rem 1rem;
 }
+
+pre {
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+}

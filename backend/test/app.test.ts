@@ -1,6 +1,12 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
+import { createApp as buildApp } from "../src/app.js";
+import { createLogger } from "../src/logger.js";
+
+// Keeps the test output quiet.
+const silent = createLogger({ write: () => {} });
+const createApp = (options: { requestsPerMinute?: number } = {}) =>
+  buildApp({ logger: silent, ...options });
 
 const validBody = {
   consumption: 6,
@@ -81,5 +87,25 @@ describe("hardening", () => {
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: "Not found" });
+  });
+});
+
+describe("request logs", () => {
+  it("records method, path and status without personal data", async () => {
+    const lines: string[] = [];
+    const logger = createLogger({ write: (line: string) => void lines.push(line) });
+
+    await request(buildApp({ logger }))
+      .post("/api/compare?lat=48.8566")
+      .set("Authorization", "Bearer secret-token")
+      .set("X-Forwarded-For", "203.0.113.7")
+      .send({ ...validBody, note: "private-note" });
+
+    const output = lines.join("");
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      req: { method: "POST", path: "/api/compare" },
+      res: { statusCode: 400 },
+    });
+    expect(output).not.toMatch(/48\.8566|secret-token|203\.0\.113\.7|private-note/);
   });
 });
