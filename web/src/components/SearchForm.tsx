@@ -104,7 +104,7 @@ export function SearchForm(props: Props) {
         </label>
       </section>
 
-      <button className="primary" disabled={!ready}>
+      <button type="submit" className="primary" disabled={!ready}>
         {props.busy
           ? "Comparaison en cours…"
           : plan

@@ -14,14 +14,22 @@
     "dev:web": "npm run dev -w web",
     "dev:phone": "npm run dev:phone -w web",
     "app:phone": "npm run build && npm run preview:phone -w web",
-    "typecheck": "npm run typecheck --workspaces",
+    "typecheck": "npm run typecheck --workspaces && tsc -p e2e",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces",
-    "audit": "npm audit --audit-level=low"
+    "audit": "npm audit --audit-level=low",
+    "lint": "biome lint --error-on-warnings .",
+    "test:coverage": "npm run test --workspaces --if-present -- --coverage",
+    "test:e2e": "npm run build && playwright test -c e2e"
   },
   "overrides": {
     "workbox-build": {
       "glob": "^15.0.0"
     }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "^1.65.2",
+    "@vitest/coverage-v8": "^5.1.2"
   }
 }

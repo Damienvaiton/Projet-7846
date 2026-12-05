@@ -1,0 +1,69 @@
+import { expect, test as base, type Page } from "@playwright/test";
+
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+// Every test fails on a console error, including a Content-Security-Policy violation.
+const test = base.extend<{ page: Page }>({
+  page: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("https://data.geopf.fr/**", (route) =>
+      route.fulfill({ contentType: "image/png", body: pixel }),
+    );
+    await use(page);
+    expect(errors).toEqual([]);
+  },
+});
+
+async function chooseAddress(page: Page, field: string, city: string) {
+  await page.getByLabel(field).fill(city);
+  await page.getByRole("button", { name: city, exact: true }).click();
+}
+
+const noSidewaysScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test("finds the most profitable station around and reports shortages", async ({ page }) => {
+  await page.goto("/");
+  await chooseAddress(page, "Départ", "Paris");
+  await page.getByRole("button", { name: "Trouver la meilleure station" }).click();
+
+  await expect(page.getByRole("region", { name: "Station conseillée" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 station en rupture de Gazole" })).toBeVisible();
+  expect(await noSidewaysScroll(page)).toBe(true);
+});
+
+test("plans the stops of a long trip", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Long trajet").click();
+  await chooseAddress(page, "Départ", "Paris");
+  await chooseAddress(page, "Arrivée", "Lyon");
+  await page.getByRole("button", { name: "Préparer mes pleins" }).click();
+
+  await expect(page.getByRole("heading", { name: /arrêts? à prévoir/ })).toBeVisible();
+  await expect(page.getByText(/^Mettre /).first()).toBeVisible();
+  await expect(page.getByText(/^Arrivée avec environ /)).toBeVisible();
+  expect(await noSidewaysScroll(page)).toBe(true);
+});
+
+test("fills the vehicle from the catalogue, then from a real measure", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Modifier mes véhicules").click();
+  await page.getByLabel("Trouver ma voiture").fill("renault clio");
+  await page.getByRole("button", { name: /1.5 Blue dCi/ }).click();
+  await expect(page.getByLabel("Conso (L/100 km)")).toHaveValue("4.4");
+
+  await page.getByText("Mesurer ma vraie consommation").click();
+  await page.getByLabel("Km parcourus").fill("500");
+  await page.getByLabel("Litres mis").fill("30");
+  await page.getByRole("button", { name: "Ajouter ce plein" }).click();
+  await expect(page.getByLabel("Conso (L/100 km)")).toHaveValue("6");
+
+  // Kept after a reload.
+  await page.reload();
+  await expect(page.getByLabel("Véhicule")).toContainText("RENAULT CLIO");
+});

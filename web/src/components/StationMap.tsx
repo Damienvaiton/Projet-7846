@@ -40,7 +40,7 @@ interface Props {
 }
 
 export function StationMap({ origin, pins, destination, path }: Props) {
-  const container = useRef<HTMLDivElement>(null);
+  const container = useRef<HTMLElement>(null);
   const map = useRef<L.Map | null>(null);
 
   useEffect(() => {
@@ -99,5 +99,5 @@ export function StationMap({ origin, pins, destination, path }: Props) {
     };
   }, [origin, pins, destination, path]);
 
-  return <div ref={container} className="map" aria-label="Carte des stations" role="region" />;
+  return <section ref={container} className="map" aria-label="Carte des stations" />;
 }

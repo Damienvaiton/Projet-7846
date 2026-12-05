@@ -79,9 +79,9 @@ function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): 
 
   const type = text(record[`${fuel}_rupture_type`])?.toLowerCase();
   const temporary =
-    type === "temporaire" || fuelList(record["carburants_rupture_temporaire"]).includes(fuel);
+    type === "temporaire" || fuelList(record.carburants_rupture_temporaire).includes(fuel);
   const definitive =
-    type === "definitive" || fuelList(record["carburants_rupture_definitive"]).includes(fuel);
+    type === "definitive" || fuelList(record.carburants_rupture_definitive).includes(fuel);
   // Out of stock: never ranked, even if a price is still published.
   if (temporary || definitive) {
     const since = text(record[`${fuel}_rupture_debut`]);

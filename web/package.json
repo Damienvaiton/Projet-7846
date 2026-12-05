@@ -7,6 +7,7 @@
     "dev:phone": "vite --host --mode phone",
     "build": "tsc && vite build",
     "preview:phone": "vite preview --host --mode phone",
+    "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc",
     "test": "vitest run"
   },

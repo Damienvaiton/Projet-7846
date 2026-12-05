@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import mkcert from "vite-plugin-mkcert";
@@ -34,6 +35,13 @@ const cspMetaTag: Plugin = {
 };
 
 export default defineConfig(({ mode }) => ({
+  test: {
+    coverage: {
+      reporter: ["text-summary", "text"],
+      // Screens are covered by the browser tests, not counted here.
+      thresholds: { statements: 78, branches: 70, functions: 65, lines: 75 },
+    },
+  },
   plugins: [
     react(),
     cspMetaTag,

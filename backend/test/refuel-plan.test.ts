@@ -114,7 +114,10 @@ describe("planRefuels", () => {
   it.each([1, 2, 3, 4, 5, 6])("finds the same cost as an exhaustive search (case %i)", (seed) => {
     // Small deterministic generator.
     let state = seed * 7919;
-    const random = (n: number) => (state = (state * 48271) % 2147483647) % n;
+    const random = (n: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % n;
+    };
     const stations = [1, 2, 3, 4].map((i) =>
       station(String(i), i * 100, 1.5 + random(60) / 100),
     );

@@ -8,7 +8,7 @@ const listeners = new Set<() => void>();
 
 function update(next: InstallPromptEvent | null) {
   pending = next;
-  listeners.forEach((listener) => listener());
+  for (const listener of listeners) listener();
 }
 
 // Registered at import time: the event can fire before React has rendered.

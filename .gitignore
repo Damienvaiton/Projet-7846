@@ -6,3 +6,6 @@ dev-dist/
 *.pem
 *.log
 .DS_Store
+coverage/
+test-results/
+playwright-report/
