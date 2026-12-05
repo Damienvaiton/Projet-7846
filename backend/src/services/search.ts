@@ -11,6 +11,7 @@ import {
   thinPath,
   type Point,
 } from "./geo.js";
+import { openingAt, type Hours, type Opening } from "./opening-hours.js";
 import type { createRouting, Route } from "./routing.js";
 
 export interface SearchOptions extends Required<Options> {
@@ -25,6 +26,10 @@ export type Found = PricedStation &
     /** Driving distance from the origin, in km. */
     distanceKm: number;
     distanceSource: "road" | "estimate";
+    /** Minutes to drive before reaching it. */
+    etaMin: number;
+    /** On arrival. */
+    opening: Opening;
   };
 
 const MAX_ROUTE_KM = 400;
@@ -53,6 +58,16 @@ const closestFirst = (shortages: OutOfStock[]) =>
 const reachableBy = <T extends { onHighway: boolean }>(items: T[], avoidHighways: boolean) =>
   avoidHighways ? items.filter((s) => !s.onHighway) : items;
 
+/** The station with its opening state on arrival, or nothing if it is then closed. */
+function openOnArrival<T extends { hours: Hours | null }>(
+  station: T,
+  departure: Date,
+  etaMin: number,
+): (T & { etaMin: number; opening: Opening })[] {
+  const opening = openingAt(station.hours, new Date(departure.getTime() + etaMin * 60_000));
+  return opening ? [{ ...station, etaMin, opening }] : [];
+}
+
 export class TripTooLongError extends Error {
   readonly status = 422;
 }
@@ -61,6 +76,7 @@ export function createSearch(
   findPrices: ReturnType<typeof createFuelPrices>,
   route: ReturnType<typeof createRouting>,
   onRoutingFailure: (reason: string) => void,
+  now: () => Date = () => new Date(),
 ) {
   /**
    * Ranks estimates first, measures only the most promising stations (and the
@@ -70,8 +86,9 @@ export function createSearch(
     estimated: Found[],
     options: SearchOptions,
     count: number,
+    departure: Date,
     measure: (station: Found) => Promise<Found>,
-  ): Promise<Ranked<Found>[]> {
+  ): Promise<{ stations: Ranked<Found>[]; closedLate: number }> {
     const reachable = (s: Found) => options.rangeKm === undefined || s.distanceKm <= options.rangeKm;
     const usable = estimated.filter(reachable);
     const best = rankStations(usable, options).slice(0, count);
@@ -93,8 +110,12 @@ export function createSearch(
     );
     if (failure) onRoutingFailure(failure);
 
-    // A real road can turn out longer than what the car has left.
-    return rankStations(measured.filter(reachable), options);
+    // A real road can turn out longer than what the car has left, or arrive too late.
+    const open = measured.flatMap((s) => openOnArrival(s, departure, s.etaMin));
+    return {
+      stations: rankStations(open.filter(reachable), options),
+      closedLate: measured.length - open.length,
+    };
   }
 
   /** Round trip from the origin. */
@@ -102,7 +123,8 @@ export function createSearch(
     origin: Point,
     radiusKm: number,
     options: SearchOptions,
-  ): Promise<{ stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
+  ): Promise<{ stations: Ranked<Found>[]; outOfStock: OutOfStock[]; closedCount: number }> {
+    const departure = now();
     const avoidHighways = options.avoidHighways ?? false;
     // 1 km margin for the rounding of the center, then exact filtering here.
     const prices = await findPrices([origin], radiusKm + 1, options.fuel);
@@ -111,30 +133,39 @@ export function createSearch(
         .filter((s) => haversineKm(origin, s) <= radiusKm)
         .map((s) => ({ ...s, distanceKm: estimateRoadKm(origin, s) })),
     );
-    const estimated = reachableBy(prices.stations, avoidHighways)
-      .filter((s) => haversineKm(origin, s) <= radiusKm)
-      .map((s): Found => {
-        const distanceKm = estimateRoadKm(origin, s);
-        return {
-          ...s,
-          distanceKm,
-          extraKm: 2 * distanceKm,
-          extraMin: 2 * estimateMinutes(distanceKm),
-          distanceSource: "estimate",
-        };
-      });
-
-    const stations = await rankMeasured(estimated, options, 8, async (station) => {
-      const { distanceKm, durationMin } = await route(origin, station, { avoidHighways });
-      return {
-        ...station,
+    const nearbyStations = reachableBy(prices.stations, avoidHighways).filter(
+      (s) => haversineKm(origin, s) <= radiusKm,
+    );
+    const estimated = nearbyStations.flatMap((s): Found[] => {
+      const distanceKm = estimateRoadKm(origin, s);
+      const station = {
+        ...s,
         distanceKm,
         extraKm: 2 * distanceKm,
-        extraMin: 2 * durationMin,
-        distanceSource: "road",
+        extraMin: 2 * estimateMinutes(distanceKm),
+        distanceSource: "estimate" as const,
       };
+      return openOnArrival(station, departure, estimateMinutes(distanceKm));
     });
-    return { stations, outOfStock };
+
+    const { stations, closedLate } = await rankMeasured(
+      estimated,
+      options,
+      8,
+      departure,
+      async (station) => {
+        const { distanceKm, durationMin } = await route(origin, station, { avoidHighways });
+        return {
+          ...station,
+          distanceKm,
+          extraKm: 2 * distanceKm,
+          extraMin: 2 * durationMin,
+          distanceSource: "road",
+          etaMin: durationMin,
+        };
+      },
+    );
+    return { stations, outOfStock, closedCount: nearbyStations.length - estimated.length + closedLate };
   }
 
   /** Real detour through a station, compared with the direct route. */
@@ -151,6 +182,7 @@ export function createSearch(
     ]);
     return {
       distanceKm: there.distanceKm,
+      etaMin: there.durationMin,
       extraKm: Math.max(0, there.distanceKm + onwards.distanceKm - base.distanceKm),
       extraMin: Math.max(0, there.durationMin + onwards.durationMin - base.durationMin),
       distanceSource: "road" as const,
@@ -198,13 +230,23 @@ export function createSearch(
     };
   }
 
+  /** Driving time to a station beside the route, leaving it for half the detour. */
+  const minutesTo = (base: Route, alongKm: number, extraKm: number) =>
+    (base.durationMin * alongKm) / (base.distanceKm || 1) + estimateMinutes(extraKm) / 2;
+
   /** Stations along the way: only the detour counts. */
   async function alongRoute(
     origin: Point,
     destination: Point,
     corridorKm: number,
     options: SearchOptions,
-  ): Promise<{ route: Route; stations: Ranked<Found>[]; outOfStock: OutOfStock[] }> {
+  ): Promise<{
+    route: Route;
+    stations: Ranked<Found>[];
+    outOfStock: OutOfStock[];
+    closedCount: number;
+  }> {
+    const departure = now();
     const { fuel, avoidHighways = false } = options;
     const found = await corridor(
       origin,
@@ -213,21 +255,33 @@ export function createSearch(
       { fuel, avoidHighways },
       { maxKm: MAX_ROUTE_KM, minStepKm: 5, maxCircles: 30 },
     );
-    const estimated = found.stations.map(
-      ({ item, extraKm }): Found => ({
+    const estimated = found.stations.flatMap(({ item, alongKm, extraKm }): Found[] => {
+      const station = {
         ...item,
         distanceKm: estimateRoadKm(origin, item),
         extraKm,
         extraMin: estimateMinutes(extraKm),
-        distanceSource: "estimate",
+        distanceSource: "estimate" as const,
+      };
+      return openOnArrival(station, departure, minutesTo(found.base, alongKm, extraKm));
+    });
+
+    const { stations, closedLate } = await rankMeasured(
+      estimated,
+      options,
+      6,
+      departure,
+      async (station) => ({
+        ...station,
+        ...(await detour(origin, station, destination, found.base, avoidHighways)),
       }),
     );
-
-    const stations = await rankMeasured(estimated, options, 6, async (station) => ({
-      ...station,
-      ...(await detour(origin, station, destination, found.base, avoidHighways)),
-    }));
-    return { route: found.base, stations, outOfStock: closestFirst(found.outOfStock) };
+    return {
+      route: found.base,
+      stations,
+      outOfStock: closestFirst(found.outOfStock),
+      closedCount: found.stations.length - estimated.length + closedLate,
+    };
   }
 
   /** Where to stop on a long trip, and how much to buy at each stop. */
@@ -237,6 +291,7 @@ export function createSearch(
     corridorKm: number,
     { fuel, avoidHighways = false, ...car }: PlanOptions,
   ) {
+    const departure = now();
     const found = await corridor(
       origin,
       destination,
@@ -244,15 +299,18 @@ export function createSearch(
       { fuel, avoidHighways },
       { maxKm: MAX_PLAN_KM, minStepKm: 20, maxCircles: 60 },
     );
-    let candidates = found.stations.map(
-      ({ item, alongKm, extraKm }): PricedStation & PlanStation & Pick<Found, "distanceSource"> => ({
+    // Leaving now: a station closed when the car gets there is never planned.
+    let candidates = found.stations.flatMap(({ item, alongKm, extraKm }) => {
+      const station: PricedStation & PlanStation & Pick<Found, "distanceSource"> = {
         ...item,
         alongKm,
         extraKm,
         extraMin: estimateMinutes(extraKm),
         distanceSource: "estimate",
-      }),
-    );
+      };
+      return openOnArrival(station, departure, minutesTo(found.base, alongKm, extraKm));
+    });
+    const closedCount = found.stations.length - candidates.length;
     const reserveLiters = reserveFor(car.tank);
     const tried = new Set<string>();
 
@@ -277,6 +335,7 @@ export function createSearch(
           route: found.base,
           result,
           reserveLiters,
+          closedCount,
           averagePrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
           outOfStock: found.outOfStock.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 50),
         };

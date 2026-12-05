@@ -36,12 +36,17 @@ const empty = {
 
 /** Fake public services. Road distances: 2 km to the near station, 12 km to the far one. */
 function fakeFetch({ routing = true, prices = true, stations = records as object[] } = {}) {
-  return vi.fn(async (input: string | URL | Request) => {
+  return vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/records")) {
       return prices
         ? Response.json({ total_count: stations.length, results: stations })
         : new Response("down", { status: 503 });
+    }
+    if (url.pathname.endsWith("/interpreter")) {
+      return Response.json({
+        elements: [{ tags: { "ref:FR:prix-carburants": "2", brand: "Leclerc" } }],
+      });
     }
     if (url.pathname.endsWith("/itineraire")) {
       if (!routing) return new Response("down", { status: 503 });
@@ -329,6 +334,73 @@ describe("without motorways", () => {
 
     // A86 for 400 m is only a junction.
     expect(response.body.route.highways).toEqual(["A6"]);
+  });
+});
+
+describe("brands and opening hours", () => {
+  // A Monday evening in France.
+  const evening = () => new Date("2026-12-07T21:00:00+01:00");
+  const hours = (close: string, automate = "") =>
+    JSON.stringify({
+      "@automate-24-24": automate,
+      jour: [{ "@id": "1", "@ferme": "", horaire: { "@ouverture": "07.00", "@fermeture": close } }],
+    });
+  const open = (stations: object[]) =>
+    createApp({ fetcher: fakeFetch({ stations }) as Fetch, now: evening });
+  const [near, far] = records as [object, object];
+
+  it("names the stations and keeps internal data out", async () => {
+    const response = await post("/api/nearby", search);
+    const [first, second] = response.body.stations;
+
+    expect(first).toMatchObject({ id: "2", brand: "Leclerc", opening: { state: "unknown" } });
+    expect(second.brand).toBeNull();
+    expect(first).not.toHaveProperty("hours");
+    expect(first).not.toHaveProperty("etaMin");
+  });
+
+  it("never proposes a station closed on arrival", async () => {
+    const app = open([
+      { ...near, horaires: hours("23.00") },
+      { ...far, horaires: hours("20.00") },
+    ]);
+    const response = await post("/api/nearby", search, app);
+
+    expect(response.body.closedCount).toBe(1);
+    expect(response.body.stations).toEqual([
+      expect.objectContaining({ id: "1", opening: { state: "open", closesAt: "23:00" } }),
+    ]);
+  });
+
+  it("checks again with the real driving time", async () => {
+    const fake = fakeFetch({ stations: [{ ...far, horaires: hours("21.40") }] });
+    // Estimated 19 minutes away, but an hour on the road: closed by then.
+    const slow: Fetch = (input, init) =>
+      String(input).includes("/itineraire")
+        ? Promise.resolve(Response.json({ distance: 12, duration: 60 }))
+        : fake(input, init);
+    const response = await post("/api/nearby", search, createApp({ fetcher: slow, now: evening }));
+
+    expect(response.body.stations).toEqual([]);
+    expect(response.body.closedCount).toBe(1);
+  });
+
+  it("keeps card pumps open at night", async () => {
+    const app = open([{ ...far, horaires: hours("20.00", "1") }]);
+    const response = await post("/api/nearby", search, app);
+
+    expect(response.body.stations[0].opening).toEqual({ state: "always" });
+  });
+
+  it("leaves closed stations out of routes and plans", async () => {
+    const app = open([{ ...near, horaires: hours("20.00") }, far]);
+    const trip = { ...origin, destination, corridorKm: 3, fuel: "gazole", consumption: 6 };
+    const along = await post("/api/route", { ...trip, liters: 40 }, app);
+    const plan = await post("/api/plan", { ...trip, tank: 40, startLiters: 3 }, app);
+
+    expect(along.body.stations.map((s: { id: string }) => s.id)).toEqual(["2"]);
+    expect(along.body.closedCount).toBe(1);
+    expect(plan.body.closedCount).toBe(1);
   });
 });
 

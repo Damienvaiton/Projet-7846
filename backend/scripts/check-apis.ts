@@ -1,4 +1,5 @@
 // Calls the real public services once, to check they still answer as expected.
+import { createBrands } from "../src/services/brands.js";
 import { createFuelPrices } from "../src/services/fuel-prices.js";
 import { createGeocoding } from "../src/services/geocoding.js";
 import { createRouting } from "../src/services/routing.js";
@@ -32,6 +33,32 @@ const checks: [string, () => Promise<string>][] = [
       const missing = expected.filter((name) => !fields.includes(name));
       if (missing.length) throw new Error(`absents : ${missing.join(", ")} ; reçus : ${fields.join(", ")}`);
       return "présents";
+    },
+  ],
+  [
+    "Horaires",
+    async () => {
+      const { stations } = await prices([paris], 10, "gazole");
+      const automates = stations.filter((s) => s.hours?.automate).length;
+      const weekly = stations.filter((s) => s.hours?.week.some((day) => day !== null)).length;
+      if (!weekly) throw new Error(`aucun horaire reconnu sur ${stations.length} stations`);
+      return `${weekly} semaines et ${automates} automates 24/24 sur ${stations.length} stations`;
+    },
+  ],
+  [
+    "Enseignes (OpenStreetMap)",
+    async () => {
+      let failure = "pas de réponse";
+      const brands = await createBrands(fetch, {
+        waitMs: 120_000,
+        onFailure: (reason) => {
+          failure = reason;
+        },
+      })();
+      if (!brands.size) throw new Error(failure);
+      const { stations } = await prices([paris], 10, "gazole");
+      const named = stations.filter((s) => brands.has(s.id)).length;
+      return `${brands.size} enseignes connues, ${named} sur ${stations.length} stations autour de Paris`;
     },
   ],
   [

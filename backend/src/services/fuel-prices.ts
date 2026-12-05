@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TtlCache } from "./cache.js";
 import type { Point } from "./geo.js";
 import { getJson, UpstreamError, type Fetch } from "./http.js";
+import { parseHours, type Hours } from "./opening-hours.js";
 
 export const FUELS = ["gazole", "e10", "sp95", "sp98", "e85", "gplc"] as const;
 export type Fuel = (typeof FUELS)[number];
@@ -25,6 +26,7 @@ export interface StationPlace extends Point {
   city: string;
   /** Only reachable from a motorway. */
   onHighway: boolean;
+  hours: Hours | null;
 }
 
 export interface PricedStation extends StationPlace {
@@ -65,6 +67,11 @@ const text = (value: unknown) => (typeof value === "string" && value ? value : n
 const olderThan = (date: string | null, ageMs: number) =>
   date !== null && Date.now() - Date.parse(date) > ageMs;
 
+/** The dataset also says in two other fields whether a station has a card pump. */
+const hasAutomate = (record: Record<string, unknown>) =>
+  text(record.horaires_automate_24_24)?.toLowerCase() === "oui" ||
+  /^automate-24-24/i.test(text(record.horaires_jour) ?? "");
+
 /** Adds the record to the stations selling the fuel, or to those out of it. */
 function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): void {
   const fields = stationFields.safeParse(record);
@@ -79,6 +86,7 @@ function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): 
     onHighway: text(record.pop)?.toUpperCase() === "A",
     latitude: geom.lat,
     longitude: geom.lon,
+    hours: parseHours(record.horaires, hasAutomate(record)),
   };
 
   const type = text(record[`${fuel}_rupture_type`])?.toLowerCase();

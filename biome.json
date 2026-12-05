@@ -5,6 +5,7 @@
       "**",
       "!**/dist",
       "!**/coverage",
+      "!**/.cache",
       "!**/test-results",
       "!**/playwright-report"
     ]

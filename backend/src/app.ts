@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { z } from "zod";
 import { createLogger, requestLogger } from "./logger.js";
 import type { Ranked } from "./profitability.js";
+import { createBrands, type Brands } from "./services/brands.js";
 import { createFuelPrices, FUELS } from "./services/fuel-prices.js";
 import { createGeocoding } from "./services/geocoding.js";
 import type { Fetch } from "./services/http.js";
@@ -80,8 +81,14 @@ const geocodeRequest = z.strictObject({
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-const toResponse = (s: Ranked<Found>) => ({
-  ...s,
+/** What is sent about a station: internal data replaced by the brand. */
+const publish = <T extends { id: string; hours: unknown }>(
+  { hours: _hours, ...station }: T,
+  brands: Brands,
+) => ({ ...station, brand: brands.get(station.id) ?? null });
+
+const toResponse = ({ etaMin: _etaMin, ...s }: Ranked<Found>, brands: Brands) => ({
+  ...publish(s, brands),
   distanceKm: round2(s.distanceKm),
   extraKm: round2(s.extraKm),
   extraMin: Math.round(s.extraMin),
@@ -107,7 +114,10 @@ const routeResponse = (route: Route) => ({
   highways: route.highways,
 });
 
-const shortageResponse = (s: OutOfStock) => ({ ...s, distanceKm: round2(s.distanceKm) });
+const shortageResponse = (s: OutOfStock, brands: Brands) => ({
+  ...publish(s, brands),
+  distanceKm: round2(s.distanceKm),
+});
 
 // Requiring JSON also forces a CORS preflight on cross-origin browser calls.
 const requireJson: RequestHandler = (req, res, next) => {
@@ -141,6 +151,8 @@ export function createApp({
   logger = createLogger(),
   fetcher = fetch as Fetch,
   routingSpacingMs = undefined as number | undefined,
+  now = undefined as (() => Date) | undefined,
+  brands = undefined as ReturnType<typeof createBrands> | undefined,
 } = {}) {
   const app = express();
 
@@ -148,7 +160,13 @@ export function createApp({
     createFuelPrices(fetcher),
     createRouting(fetcher, { spacingMs: routingSpacingMs }),
     (reason) => logger.warn({ reason }, "routing failed, distances estimated"),
+    now,
   );
+  const findBrands =
+    brands ??
+    createBrands(fetcher, {
+      onFailure: (reason) => logger.warn({ reason }, "brand names unavailable"),
+    });
   const searchAddress = createGeocoding(fetcher);
   const searchCars = createVehicles(fetcher);
 
@@ -200,14 +218,14 @@ export function createApp({
     }
 
     const { latitude, longitude, radiusKm, ...options } = parsed.data;
-    const { stations, outOfStock } = await search.nearby(
-      { latitude, longitude },
-      radiusKm,
-      options,
-    );
+    const [{ stations, outOfStock, closedCount }, names] = await Promise.all([
+      search.nearby({ latitude, longitude }, radiusKm, options),
+      findBrands(),
+    ]);
     res.json({
-      stations: stations.map(toResponse),
-      outOfStock: outOfStock.map(shortageResponse),
+      stations: stations.map((s) => toResponse(s, names)),
+      outOfStock: outOfStock.map((s) => shortageResponse(s, names)),
+      closedCount,
     });
   });
 
@@ -219,16 +237,15 @@ export function createApp({
     }
 
     const { latitude, longitude, destination, corridorKm, ...options } = parsed.data;
-    const { route, stations, outOfStock } = await search.alongRoute(
-      { latitude, longitude },
-      destination,
-      corridorKm,
-      options,
-    );
+    const [{ route, stations, outOfStock, closedCount }, names] = await Promise.all([
+      search.alongRoute({ latitude, longitude }, destination, corridorKm, options),
+      findBrands(),
+    ]);
     res.json({
       route: routeResponse(route),
-      stations: stations.map(toResponse),
-      outOfStock: outOfStock.map(shortageResponse),
+      stations: stations.map((s) => toResponse(s, names)),
+      outOfStock: outOfStock.map((s) => shortageResponse(s, names)),
+      closedCount,
     });
   });
 
@@ -240,16 +257,16 @@ export function createApp({
     }
 
     const { latitude, longitude, destination, corridorKm, ...car } = parsed.data;
-    const { route, result, reserveLiters, averagePrice, outOfStock } = await search.plan(
-      { latitude, longitude },
-      destination,
-      corridorKm,
-      car,
-    );
+    const [found, names] = await Promise.all([
+      search.plan({ latitude, longitude }, destination, corridorKm, car),
+      findBrands(),
+    ]);
+    const { route, result, reserveLiters, averagePrice, outOfStock, closedCount } = found;
     const base = {
       route: routeResponse(route),
       reserveLiters: round2(reserveLiters),
-      outOfStock: outOfStock.map(shortageResponse),
+      outOfStock: outOfStock.map((s) => shortageResponse(s, names)),
+      closedCount,
     };
     if (!result.feasible) {
       res.json({ ...base, feasible: false, reachableKm: Math.floor(result.reachableKm) });
@@ -268,7 +285,8 @@ export function createApp({
       savingsVsAverage:
         averagePrice === null ? 0 : round2(averagePrice * totalLiters - totalCost),
       stops: result.refuels.map(({ station, liters, cost, arrivalLiters, departureLiters }) => ({
-        ...station,
+        ...publish(station, names),
+        etaMin: Math.round(station.etaMin),
         alongKm: round2(station.alongKm),
         extraKm: round2(station.extraKm),
         extraMin: Math.round(station.extraMin),

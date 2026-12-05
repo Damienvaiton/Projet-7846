@@ -20,3 +20,15 @@ export async function getJson(fetcher: Fetch, url: URL, timeoutMs = 5_000): Prom
     throw new UpstreamError(`${url.hostname}: unreachable or invalid answer`);
   }
 }
+
+/** Reads a JSON body, giving up beyond `maxBytes`. */
+export async function readJson(response: Response, maxBytes: number): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw new UpstreamError("answer too large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
