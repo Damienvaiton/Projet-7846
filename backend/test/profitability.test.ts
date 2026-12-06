@@ -17,6 +17,13 @@ describe("rankStations", () => {
     expect(second?.savings).toBe(0);
   });
 
+  it("uses the measured fuel of a detour instead of the declared consumption", () => {
+    const [first] = rankStations([{ ...near, extraLiters: 0.5 }], options);
+
+    expect(first?.tripLiters).toBe(0.5);
+    expect(first?.totalCost).toBeCloseTo(1.75 * 40.5);
+  });
+
   it("gives the refill size from which a station is worth it", () => {
     const [best] = rankStations([near, far], options);
     expect(best?.worthFromLiters).toBeCloseTo(33.56, 2);

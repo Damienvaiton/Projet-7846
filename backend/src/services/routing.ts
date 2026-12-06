@@ -41,10 +41,10 @@ const roadSteps = z.array(
   }),
 );
 
-/** Motorway numbers (A6, A86…) taken for at least a kilometre. */
-function highwaysOf(portions: unknown): string[] {
+/** Motorways taken (A6, A86…), those used for at least a kilometre named, and the km driven on them. */
+function highwaysOf(portions: unknown): { names: string[]; km: number } {
   const parsed = roadSteps.safeParse(portions);
-  if (!parsed.success) return [];
+  if (!parsed.success) return { names: [], km: 0 };
 
   const km = new Map<string, number>();
   for (const step of parsed.data.flatMap((portion) => portion.steps)) {
@@ -56,7 +56,10 @@ function highwaysOf(portions: unknown): string[] {
       .map((value) => value.toUpperCase());
     for (const number of new Set(numbers)) km.set(number, (km.get(number) ?? 0) + step.distance);
   }
-  return [...km].filter(([, length]) => length >= 1).map(([number]) => number);
+  return {
+    names: [...km].filter(([, length]) => length >= 1).map(([number]) => number),
+    km: [...km.values()].reduce((sum, length) => sum + length, 0),
+  };
 }
 
 export interface Route {
@@ -65,6 +68,8 @@ export interface Route {
   path: Point[];
   /** Motorways taken, only listed when the steps were asked for. */
   highways: string[];
+  /** Kilometres driven on motorways, only known with the steps. */
+  highwayKm: number;
 }
 
 export interface RouteRequest {
@@ -128,11 +133,13 @@ export function createRouting(
         : [];
       if (withPath && path.length < 2) throw new UpstreamError("routing: no geometry");
 
+      const taken = withSteps ? highwaysOf(portions) : { names: [], km: 0 };
       const result = {
         distanceKm: distance,
         durationMin: duration ?? estimateMinutes(distance),
         path,
-        highways: withSteps ? highwaysOf(portions) : [],
+        highways: taken.names,
+        highwayKm: taken.km,
       };
       cache.set(key, result);
       return result;

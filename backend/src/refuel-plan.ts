@@ -9,6 +9,8 @@ export interface PlanStation {
   /** Round trip added by leaving the route for this station. */
   extraKm: number;
   extraMin: number;
+  /** Fuel burned by that detour, when known better than `extraKm` × consumption. */
+  extraLiters?: number | undefined;
 }
 
 export interface Trip {
@@ -69,6 +71,9 @@ export function planRefuels<T extends PlanStation>(
   const unitsPerKm = consumption / 100 / UNIT;
   // Rounded up: consumption is never underestimated.
   const burned = (km: number) => Math.ceil(km * unitsPerKm - 1e-9);
+  /** Units burned to leave the route, and again to come back: half the detour each way. */
+  const halfDetour = (s: PlanStation) =>
+    s.extraLiters === undefined ? burned(s.extraKm / 2) : Math.ceil(s.extraLiters / 2 / UNIT - 1e-9);
 
   const capacity = Math.floor(tankLiters / UNIT);
   const start = Math.min(capacity, Math.floor(startLiters / UNIT));
@@ -99,7 +104,7 @@ export function planRefuels<T extends PlanStation>(
     const leg = burned(station.alongKm) - position;
     position += leg;
     // Fuel burned to leave the route, and again to come back.
-    const half = burned(station.extraKm / 2);
+    const half = halfDetour(station);
 
     const next = empty();
     for (let level = reserve + leg; level <= capacity; level++) next[level - leg] = cost[level]!;
@@ -181,7 +186,7 @@ export function planRefuels<T extends PlanStation>(
     for (const station of sorted) {
       const leg = burned(station.alongKm) - at;
       at += leg;
-      const half = burned(station.extraKm / 2);
+      const half = halfDetour(station);
       const arrived = level - leg >= reserve ? level - leg : -Infinity;
       const virgin = start - at - half;
       const canStop = arrived - half >= reserve || (virgin >= firstStopFloor && virgin >= 0);

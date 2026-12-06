@@ -72,7 +72,10 @@ const checks: [string, () => Promise<string>][] = [
       const usual = await route(paris, lyon, options);
       const avoiding = await route(paris, lyon, { ...options, avoidHighways: true });
       const summary = [usual, avoiding]
-        .map((r) => `${Math.round(r.distanceKm)} km (${r.highways.join(", ") || "aucune autoroute vue"})`)
+        .map(
+          (r) =>
+            `${Math.round(r.distanceKm)} km, ${Math.round(r.durationMin)} min, ${Math.round(r.highwayKm)} km d'autoroute (${r.highways.join(", ") || "aucune vue"})`,
+        )
         .join(" ; sans : ");
       if (!usual.highways.length) throw new Error(`autoroutes non reconnues : ${summary}`);
       if (usual.distanceKm === avoiding.distanceKm) throw new Error(`contrainte ignorée : ${summary}`);

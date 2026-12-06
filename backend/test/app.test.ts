@@ -88,7 +88,7 @@ describe("POST /api/nearby", () => {
       distanceKm: 12,
       distanceSource: "road",
       totalCost: 70.03,
-      savings: 0.39,
+      savings: 0.42,
     });
   });
 
@@ -334,6 +334,90 @@ describe("without motorways", () => {
 
     // A86 for 400 m is only a junction.
     expect(response.body.route.highways).toEqual(["A6"]);
+  });
+});
+
+describe("consumption and price checks", () => {
+  const cheap = (id: number, price: number) => record(id, 48.87 + id / 1000, price);
+
+  it("flags a price far below the area, and only that one", async () => {
+    const stations = [cheap(10, 1.1), ...[11, 12, 13, 14, 15].map((id) => cheap(id, 1.75))];
+    const response = await post("/api/nearby", search, createApp({ fetcher: fakeFetch({ stations }) as Fetch }));
+    const flagged = response.body.stations.filter((s: { unusuallyLow: boolean }) => s.unusuallyLow);
+
+    expect(flagged.map((s: { id: string }) => s.id)).toEqual(["10"]);
+  });
+
+  it("does not guess with too few stations", async () => {
+    const response = await post("/api/nearby", search);
+
+    expect(response.body.stations.every((s: { unusuallyLow: boolean }) => !s.unusuallyLow)).toBe(true);
+  });
+
+  it("gives the consumption of a trip at its own speed", async () => {
+    const trip = { ...origin, destination, corridorKm: 3, fuel: "gazole", consumption: 6 };
+    const response = await post("/api/plan", { ...trip, tank: 40, startLiters: 40 });
+
+    // 20 km in 24 minutes: 50 km/h.
+    expect(response.body.tripConsumption).toBeCloseTo(6 * 0.98, 1);
+    expect(response.body).toHaveProperty("averagePrice");
+  });
+});
+
+describe("POST /api/compare", () => {
+  const body = {
+    ...origin,
+    destination,
+    consumption: 6,
+    pricePerLiter: 1.8,
+    hourlyValue: 10,
+    tollPer100Km: 10,
+  };
+  /** Motorway: 100 km in 60 minutes. Without: 120 km in 100 minutes. */
+  const itinerary = (leak = false): Fetch =>
+    (async (input: string | URL | Request) => {
+      const banned = new URL(String(input)).searchParams.has("constraints");
+      const steps = (distance: number, name: string) => ({
+        portions: [{ steps: [{ distance, attributes: { name: { cpx_numero: name } } }] }],
+      });
+      if (banned) return Response.json({ distance: 120, duration: 100, ...steps(leak ? 5 : 0, "A1") });
+      return Response.json({ distance: 100, duration: 60, ...steps(90, "A6") });
+    }) as Fetch;
+
+  it("prices fuel, toll and time of both routes", async () => {
+    const response = await post("/api/compare", body, createApp({ fetcher: itinerary() }));
+
+    expect(response.status).toBe(200);
+    const { withMotorways, without } = response.body;
+    expect(withMotorways).toMatchObject({ highwayKm: 90, highways: ["A6"], tollCost: 9, timeCost: 10 });
+    // 100 km at 100 km/h: 6 L/100 × 1.03.
+    expect(withMotorways.liters).toBeCloseTo(6.18, 1);
+    expect(without).toMatchObject({ highwayKm: 0, tollCost: 0, timeCost: 16.67 });
+    expect(response.body.avoidanceFailed).toBe(false);
+    expect(response.body.savingsWithout).toBeCloseTo(
+      withMotorways.totalCost - without.totalCost,
+      1,
+    );
+  });
+
+  it("says when the service still takes a motorway it was asked to avoid", async () => {
+    const response = await post("/api/compare", body, createApp({ fetcher: itinerary(true) }));
+
+    expect(response.body.avoidanceFailed).toBe(true);
+  });
+
+  it.each([
+    ["a missing price", { ...body, pricePerLiter: undefined }],
+    ["a huge toll", { ...body, tollPer100Km: 500 }],
+    ["an unknown field", { ...body, admin: true }],
+  ])("rejects %s", async (_label, invalid) => {
+    expect((await post("/api/compare", invalid)).status).toBe(400);
+  });
+
+  it("refuses very long trips", async () => {
+    const far = { ...body, destination: { latitude: 41, longitude: 29 } };
+
+    expect((await post("/api/compare", far)).status).toBe(422);
   });
 });
 

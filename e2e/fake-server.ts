@@ -29,6 +29,20 @@ const records = Array.from({ length: 20 }, (_, i) => {
 
 const everyDayClosed = Array.from({ length: 7 }, (_, i) => ({ "@id": `${i + 1}`, "@ferme": "1" }));
 
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
+
+/** Close to Paris, but its price is five days old. */
+const stale = {
+  id: 97,
+  adresse: "1 rue ancienne",
+  cp: "75000",
+  ville: "Paris",
+  geom: { lat: paris.latitude + 0.01, lon: paris.longitude },
+  horaires: JSON.stringify({ "@automate-24-24": "1" }),
+  gazole_prix: 1.62,
+  gazole_maj: daysAgo(5),
+};
+
 /** Next to Paris and closed all week. */
 const closed = {
   id: 98,
@@ -65,12 +79,16 @@ const point = (text: string) => {
 function itinerary(url: URL) {
   const from = point(url.searchParams.get("start") ?? "");
   const to = point(url.searchParams.get("end") ?? "");
-  const distance = haversineKm(from, to) * 1.18;
+  // Banning motorways makes the trip longer and slower.
+  const banned = url.searchParams.has("constraints");
+  const distance = haversineKm(from, to) * (banned ? 1.3 : 1.18);
+  const steps = [{ distance: banned ? 0 : distance * 0.8, attributes: { name: { cpx_numero: "A6" } } }];
+  const portions = url.searchParams.get("getSteps") === "true" ? [{ steps }] : undefined;
   const coordinates = Array.from({ length: 500 }, (_, i) => [
     from.longitude + ((to.longitude - from.longitude) * i) / 499,
     from.latitude + ((to.latitude - from.latitude) * i) / 499,
   ]);
-  return { distance, duration: distance * 0.6, geometry: { coordinates } };
+  return { distance, duration: distance * (banned ? 1 : 0.6), geometry: { coordinates }, portions };
 }
 
 function address(url: URL) {
@@ -92,7 +110,7 @@ const car = {
 const fakeFetch: Fetch = async (input) => {
   const url = new URL(String(input));
   if (url.pathname.endsWith("/records")) {
-    const results = [...records, empty, closed];
+    const results = [...records, empty, closed, stale];
     return Response.json({ total_count: results.length, results });
   }
   if (url.pathname.endsWith("/interpreter")) return Response.json({ elements: brands });

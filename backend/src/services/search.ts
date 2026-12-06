@@ -1,3 +1,4 @@
+import { consumptionFactor, ESTIMATED_FACTOR, fuelLiters, averageKmh } from "../consumption.js";
 import { rankStations, type Candidate, type Options, type Ranked } from "../profitability.js";
 import { planRefuels, reserveFor, type PlanStation } from "../refuel-plan.js";
 import type { createFuelPrices, Fuel, PricedStation, Shortage } from "./fuel-prices.js";
@@ -143,6 +144,7 @@ export function createSearch(
         distanceKm,
         extraKm: 2 * distanceKm,
         extraMin: 2 * estimateMinutes(distanceKm),
+        extraLiters: (2 * distanceKm * options.consumption * ESTIMATED_FACTOR) / 100,
         distanceSource: "estimate" as const,
       };
       return openOnArrival(station, departure, estimateMinutes(distanceKm));
@@ -160,6 +162,7 @@ export function createSearch(
           distanceKm,
           extraKm: 2 * distanceKm,
           extraMin: 2 * durationMin,
+          extraLiters: 2 * fuelLiters(distanceKm, durationMin, options.consumption),
           distanceSource: "road",
           etaMin: durationMin,
         };
@@ -175,7 +178,9 @@ export function createSearch(
     destination: Point,
     base: Route,
     avoidHighways: boolean,
+    consumption: number,
   ) {
+    const liters = (r: Route) => fuelLiters(r.distanceKm, r.durationMin, consumption);
     const [there, onwards] = await Promise.all([
       route(origin, station, { avoidHighways }),
       route(station, destination, { avoidHighways }),
@@ -185,6 +190,7 @@ export function createSearch(
       etaMin: there.durationMin,
       extraKm: Math.max(0, there.distanceKm + onwards.distanceKm - base.distanceKm),
       extraMin: Math.max(0, there.durationMin + onwards.durationMin - base.durationMin),
+      extraLiters: Math.max(0, liters(there) + liters(onwards) - liters(base)),
       distanceSource: "road" as const,
     };
   }
@@ -261,6 +267,7 @@ export function createSearch(
         distanceKm: estimateRoadKm(origin, item),
         extraKm,
         extraMin: estimateMinutes(extraKm),
+        extraLiters: (extraKm * options.consumption * ESTIMATED_FACTOR) / 100,
         distanceSource: "estimate" as const,
       };
       return openOnArrival(station, departure, minutesTo(found.base, alongKm, extraKm));
@@ -273,7 +280,7 @@ export function createSearch(
       departure,
       async (station) => ({
         ...station,
-        ...(await detour(origin, station, destination, found.base, avoidHighways)),
+        ...(await detour(origin, station, destination, found.base, avoidHighways, options.consumption)),
       }),
     );
     return {
@@ -306,11 +313,15 @@ export function createSearch(
         alongKm,
         extraKm,
         extraMin: estimateMinutes(extraKm),
+        extraLiters: (extraKm * car.consumption * ESTIMATED_FACTOR) / 100,
         distanceSource: "estimate",
       };
       return openOnArrival(station, departure, minutesTo(found.base, alongKm, extraKm));
     });
     const closedCount = found.stations.length - candidates.length;
+    // The whole trip at its average speed; detours are measured on their own.
+    const tripConsumption =
+      car.consumption * consumptionFactor(averageKmh(found.base.distanceKm, found.base.durationMin));
     const reserveLiters = reserveFor(car.tank);
     const tried = new Set<string>();
 
@@ -319,7 +330,7 @@ export function createSearch(
     for (let round = 0; ; round++) {
       const result = planRefuels(candidates, {
         totalKm: found.base.distanceKm,
-        consumption: car.consumption,
+        consumption: tripConsumption,
         tankLiters: car.tank,
         startLiters: car.startLiters,
         reserveLiters,
@@ -335,6 +346,7 @@ export function createSearch(
           route: found.base,
           result,
           reserveLiters,
+          tripConsumption,
           closedCount,
           averagePrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
           outOfStock: found.outOfStock.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 50),
@@ -346,7 +358,14 @@ export function createSearch(
         pending.map(async (station) => {
           tried.add(station.id);
           try {
-            const real = await detour(origin, station, destination, found.base, avoidHighways);
+            const real = await detour(
+              origin,
+              station,
+              destination,
+              found.base,
+              avoidHighways,
+              car.consumption,
+            );
             measured.set(station.id, real);
           } catch (error) {
             onRoutingFailure(error instanceof Error ? error.message : "unknown");
@@ -356,8 +375,8 @@ export function createSearch(
       candidates = candidates.map((s) => {
         const real = measured.get(s.id);
         if (!real) return s;
-        const { extraKm, extraMin, distanceSource } = real;
-        return { ...s, extraKm, extraMin, distanceSource };
+        const { extraKm, extraMin, extraLiters, distanceSource } = real;
+        return { ...s, extraKm, extraMin, extraLiters, distanceSource };
       });
     }
   }

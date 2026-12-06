@@ -6,6 +6,8 @@ export interface Candidate {
   extraKm: number;
   /** Time added by going to this station, in minutes. */
   extraMin: number;
+  /** Fuel burned by that driving, when known better than `extraKm` × consumption. */
+  extraLiters?: number | undefined;
 }
 
 export interface Options {
@@ -45,7 +47,7 @@ export function rankStations<T extends Candidate>(
   { consumption, liters, hourlyValue = 0 }: Options,
 ): Ranked<T>[] {
   const costed = stations.map((station) => {
-    const tripLiters = (station.extraKm * consumption) / 100;
+    const tripLiters = station.extraLiters ?? (station.extraKm * consumption) / 100;
     return {
       ...station,
       tripLiters,

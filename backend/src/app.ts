@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createLogger, requestLogger } from "./logger.js";
 import type { Ranked } from "./profitability.js";
 import { createBrands, type Brands } from "./services/brands.js";
+import { createCompare, type RouteCost } from "./services/compare.js";
 import { createFuelPrices, FUELS } from "./services/fuel-prices.js";
 import { createGeocoding } from "./services/geocoding.js";
 import type { Fetch } from "./services/http.js";
@@ -61,6 +62,15 @@ const planRequest = z
     path: ["startLiters"],
   });
 
+const compareRequest = z.strictObject({
+  ...point,
+  destination: z.strictObject(point),
+  consumption: z.number().positive().max(50),
+  pricePerLiter: z.number().min(0.3).max(5),
+  hourlyValue: z.number().min(0).max(200).default(0),
+  tollPer100Km: z.number().min(0).max(30).default(9),
+});
+
 const vehicleRequest = z.strictObject({
   query: z
     .string()
@@ -87,7 +97,7 @@ const publish = <T extends { id: string; hours: unknown }>(
   brands: Brands,
 ) => ({ ...station, brand: brands.get(station.id) ?? null });
 
-const toResponse = ({ etaMin: _etaMin, ...s }: Ranked<Found>, brands: Brands) => ({
+const toResponse = ({ etaMin: _etaMin, extraLiters: _liters, ...s }: Ranked<Found>, brands: Brands) => ({
   ...publish(s, brands),
   distanceKm: round2(s.distanceKm),
   extraKm: round2(s.extraKm),
@@ -112,6 +122,18 @@ const routeResponse = (route: Route) => ({
   durationMin: Math.round(route.durationMin),
   path: simplify(route.path),
   highways: route.highways,
+});
+
+const costResponse = (c: RouteCost) => ({
+  ...c,
+  distanceKm: round2(c.distanceKm),
+  durationMin: Math.round(c.durationMin),
+  highwayKm: round2(c.highwayKm),
+  liters: round2(c.liters),
+  fuelCost: round2(c.fuelCost),
+  tollCost: round2(c.tollCost),
+  timeCost: round2(c.timeCost),
+  totalCost: round2(c.totalCost),
 });
 
 const shortageResponse = (s: OutOfStock, brands: Brands) => ({
@@ -156,9 +178,11 @@ export function createApp({
 } = {}) {
   const app = express();
 
+  const routing = createRouting(fetcher, { spacingMs: routingSpacingMs });
+  const compareRoutes = createCompare(routing);
   const search = createSearch(
     createFuelPrices(fetcher),
-    createRouting(fetcher, { spacingMs: routingSpacingMs }),
+    routing,
     (reason) => logger.warn({ reason }, "routing failed, distances estimated"),
     now,
   );
@@ -265,6 +289,9 @@ export function createApp({
     const base = {
       route: routeResponse(route),
       reserveLiters: round2(reserveLiters),
+      // Consumption adjusted to the speed of the trip.
+      tripConsumption: round2(found.tripConsumption),
+      averagePrice: averagePrice === null ? null : Math.round(averagePrice * 1000) / 1000,
       outOfStock: outOfStock.map((s) => shortageResponse(s, names)),
       closedCount,
     };
@@ -286,6 +313,7 @@ export function createApp({
         averagePrice === null ? 0 : round2(averagePrice * totalLiters - totalCost),
       stops: result.refuels.map(({ station, liters, cost, arrivalLiters, departureLiters }) => ({
         ...publish(station, names),
+        extraLiters: undefined,
         etaMin: Math.round(station.etaMin),
         alongKm: round2(station.alongKm),
         extraKm: round2(station.extraKm),
@@ -295,6 +323,27 @@ export function createApp({
         arrivalLiters,
         departureLiters,
       })),
+    });
+  });
+
+  app.post("/api/compare", ...searches, async (req, res) => {
+    const parsed = compareRequest.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: z.prettifyError(parsed.error) });
+      return;
+    }
+
+    const { latitude, longitude, destination, ...options } = parsed.data;
+    const { withMotorways, without, avoidanceFailed, savingsWithout } = await compareRoutes(
+      { latitude, longitude },
+      destination,
+      options,
+    );
+    res.json({
+      withMotorways: costResponse(withMotorways),
+      without: costResponse(without),
+      avoidanceFailed,
+      savingsWithout: round2(savingsWithout),
     });
   });
 

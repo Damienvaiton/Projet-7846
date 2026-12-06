@@ -140,3 +140,22 @@ describe("reserveFor", () => {
     expect(reserveFor(6)).toBe(2);
   });
 });
+
+describe("measured detours", () => {
+  it("burns the measured liters to leave the route, not the declared consumption", () => {
+    // 10 km of detour would burn 1 L at 10 L/100 km, here 6 L are measured.
+    const run = (extraLiters?: number) =>
+      planRefuels([{ ...station("a", 200, 1, 10), extraLiters }], {
+        ...trip,
+        totalKm: 400,
+        startLiters: 30,
+      });
+    const plain = run();
+    const costly = run(6);
+
+    expect(plain.feasible).toBe(true);
+    expect(costly.feasible).toBe(true);
+    if (!plain.feasible || !costly.feasible) return;
+    expect(costly.refuels[0]!.liters).toBeGreaterThan(plain.refuels[0]!.liters);
+  });
+});

@@ -32,6 +32,8 @@ export interface StationPlace extends Point {
 export interface PricedStation extends StationPlace {
   pricePerLiter: number;
   priceUpdatedAt: string | null;
+  /** Far below the other stations of the area: possibly a typing error. */
+  unusuallyLow: boolean;
 }
 
 /** A station temporarily out of the wanted fuel. */
@@ -106,7 +108,20 @@ function readRecord(record: Record<string, unknown>, fuel: Fuel, into: Prices): 
   const price = z.coerce.number().positive().max(10).safeParse(record[`${fuel}_prix`] ?? undefined);
   const priceUpdatedAt = text(record[`${fuel}_maj`]);
   if (!price.success || olderThan(priceUpdatedAt, MAX_PRICE_AGE_MS)) return;
-  into.stations.push({ ...place, pricePerLiter: price.data, priceUpdatedAt });
+  into.stations.push({ ...place, pricePerLiter: price.data, priceUpdatedAt, unusuallyLow: false });
+}
+
+/** Below this share of the median price, a price looks wrong. */
+const LOW_PRICE_RATIO = 0.8;
+/** The median of fewer stations says too little. */
+const MIN_STATIONS_FOR_MEDIAN = 5;
+
+/** Marks the prices far below the median of the area, without touching the cached ones. */
+function flagUnusuallyLow(stations: PricedStation[]): PricedStation[] {
+  if (stations.length < MIN_STATIONS_FOR_MEDIAN) return stations;
+  const sorted = stations.map((s) => s.pricePerLiter).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)]!;
+  return stations.map((s) => ({ ...s, unusuallyLow: s.pricePerLiter < median * LOW_PRICE_RATIO }));
 }
 
 /** Rounded to about 1 km: exact positions are never sent to the price service. */
@@ -164,6 +179,6 @@ export function createFuelPrices(fetcher: Fetch) {
       for (const s of found.stations) stations.set(s.id, s);
       for (const s of found.shortages) shortages.set(s.id, s);
     }
-    return { stations: [...stations.values()], shortages: [...shortages.values()] };
+    return { stations: flagUnusuallyLow([...stations.values()]), shortages: [...shortages.values()] };
   };
 }
