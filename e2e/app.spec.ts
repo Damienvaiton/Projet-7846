@@ -105,3 +105,34 @@ test("names the stations, skips closed ones and opens the chosen GPS", async ({ 
   await expect(page.getByText("1 rue close")).toHaveCount(0);
   expect(await noSidewaysScroll(page)).toBe(true);
 });
+
+test("explains the choice and flags an old price", async ({ page }) => {
+  await page.goto("/");
+  await chooseAddress(page, "Départ", "Paris");
+  await page.getByRole("button", { name: "Trouver la meilleure station" }).click();
+
+  await expect(page.getByText(/Prix relevé il y a 5 jours/)).toBeVisible();
+  await page.getByText("Pourquoi cette station ?").first().click();
+  await expect(page.getByText("Coût réel").first()).toBeVisible();
+  await expect(page.getByText(/ajustée à la vitesse/).first()).toBeVisible();
+  expect(await noSidewaysScroll(page)).toBe(true);
+});
+
+test("compares the trip with and without motorways", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Sur ma route").click();
+  await chooseAddress(page, "Départ", "Paris");
+  await chooseAddress(page, "Arrivée", "Lyon");
+  await page.getByRole("button", { name: "Trouver la meilleure station" }).click();
+  await page.getByRole("button", { name: "Comparer avec et sans autoroute" }).click();
+
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row", { name: /^Péage/ })).toBeVisible();
+  await expect(page.getByText(/Sans autoroute, tu gagnes|L'autoroute te fait gagner|équivalent/)).toBeVisible();
+
+  // The toll is the estimate of the user: the table follows without a new request.
+  const total = await table.getByRole("row", { name: /^Total/ }).textContent();
+  await page.getByLabel(/Péage estimé/).fill("0");
+  await expect(table.getByRole("row", { name: /^Total/ })).not.toHaveText(total ?? "");
+  expect(await noSidewaysScroll(page)).toBe(true);
+});

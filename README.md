@@ -43,6 +43,48 @@ La case « Sans autoroute », mémorisée sur l'appareil, s'applique aux trois r
 Si le service d'itinéraire emprunte tout de même une autoroute sur au moins 1 km, son
 numéro est affiché. Les péages hors autoroute ne sont pas évités.
 
+## Consommation selon la route
+
+La consommation saisie (ou mesurée) est celle d'un trajet mixte. Elle est ajustée à la
+vitesse moyenne de chaque trajet calculé : plus élevée en ville (arrêts, démarrages)
+et à vitesse d'autoroute, plus basse sur route fluide. L'écart entre 110 et 130 km/h
+(environ 15 à 20 % selon l'ADEME) sert de repère. Ce sont des ordres de grandeur,
+pas une mesure :
+
+| Vitesse moyenne | 15 | 30 | 50 | 70 | 90 | 110 | 130 km/h |
+| --------------- | -- | -- | -- | -- | -- | --- | -------- |
+| Coefficient     | 1,35 | 1,15 | 0,98 | 0,92 | 0,97 | 1,08 | 1,26 |
+
+Le détour de chaque station est compté avec ce coefficient (aller, retour et trajet
+direct mesurés séparément), et le plan de pleins utilise la consommation de l'ensemble
+du trajet.
+
+## Détail du calcul
+
+Sous chaque station, « Pourquoi cette station ? » montre le plein, le carburant du
+détour, le temps, le coût réel, la référence, et de combien le prix de la station peut
+monter avant que le gain disparaisse.
+
+## Prix douteux
+
+Le prix est signalé quand il est relevé depuis 3 jours (« a pu changer ») ou 7 jours
+et plus (« à vérifier »). Un prix inférieur de plus de 20 % à la médiane des stations
+de la zone (au moins 5 stations) est aussi signalé : c'est souvent une erreur de
+saisie. La station reste proposée, avec l'avertissement. Au-delà de 30 jours, le prix
+est écarté.
+
+## Autoroute ou pas
+
+Pour « Sur ma route » et « Long trajet », le bouton « Comparer avec et sans
+autoroute » donne distance, durée, kilomètres d'autoroute, carburant, péage, temps (si
+tu lui donnes une valeur) et total pour les deux itinéraires.
+
+- Aucune source gratuite ne donne les tarifs de péage par trajet : le péage est une
+  **estimation** au kilomètre d'autoroute (9 € pour 100 km par défaut, réglable et
+  mémorisé). Certaines autoroutes sont gratuites ; d'autres coûtent plus cher.
+- Les kilomètres d'autoroute viennent des étapes de l'itinéraire IGN.
+- Si le calcul « sans autoroute » passe quand même par une autoroute, c'est signalé.
+
 ## Horaires et automates 24/24
 
 Une station fermée à l'heure où tu y arrives (en partant maintenant) n'est jamais
@@ -156,12 +198,13 @@ allumé, les deux serveurs lancés, sur le même Wi-Fi et avec la même adresse 
 | `POST /api/route`   | position, plein, `destination`, `corridorKm` (1 à 10)           |
 | `POST /api/plan`    | position, véhicule, `destination`, `corridorKm` (1 à 10)        |
 | `POST /api/vehicles`| `query` (marque et modèle)                                      |
+| `POST /api/compare` | position, `destination`, `consumption`, `pricePerLiter`, option `tollPer100Km` |
 | `POST /api/geocode` | `query` (adresse)                                               |
 
-Les trois recherches renvoient `brand` (ou `null`) et `closedCount`, et chaque station
+Les recherches de stations renvoient `unusuallyLow` (prix très bas), `brand` (ou `null`) et `closedCount`, et chaque station
 proposée son état à l'arrivée (`opening`).
 
-Limites par minute et par appareil : 20 recherches de stations ou plans (par route),
+Limites par minute et par appareil : 20 recherches de stations, plans ou comparaisons (par route),
 30 recherches de voitures, 60 suggestions d'adresses, 120 requêtes au total.
 
 - Position : `latitude`, `longitude` (aussi dans `destination`).

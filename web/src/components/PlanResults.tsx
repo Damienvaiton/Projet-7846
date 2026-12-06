@@ -4,6 +4,7 @@ import { tripUrl, type Navigation } from "../results";
 import { stationTitle, stationWhere } from "../station";
 import { DirectionsLink } from "./DirectionsLink";
 import { OpeningLine } from "./OpeningLine";
+import { PriceWarnings } from "./PriceWarnings";
 
 interface Props {
   plan: RefuelPlan;
@@ -86,6 +87,7 @@ export function PlanSteps({ plan, destination, startLiters, navigation }: Props)
             <h3>{stationTitle(stop)}</h3>
             <p>{stationWhere(stop)}</p>
             <OpeningLine opening={stop.opening} />
+            <PriceWarnings station={stop} />
             <p className="amount">
               Mettre {formatLiters(stop.liters)}
               <span>{formatEuros(stop.cost)}</span>
@@ -107,7 +109,9 @@ export function PlanSteps({ plan, destination, startLiters, navigation }: Props)
         </li>
       </ol>
       <p className="note">
-        {formatLiters(plan.reserveLiters)} de réserve ne sont jamais comptés. Un arrêt n'est ajouté
+        Consommation retenue : {formatLiters(plan.tripConsumption).replace(" L", "")} L/100 km,
+        ajustée à la vitesse du trajet. {formatLiters(plan.reserveLiters)} de réserve ne sont jamais
+        comptés. Un arrêt n'est ajouté
         que s'il fait gagner au moins 1 €. Prix actuels : ils peuvent changer pendant le trajet.
         Horaires vérifiés pour un départ maintenant, sans pause.
       </p>

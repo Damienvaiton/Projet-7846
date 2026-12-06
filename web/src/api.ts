@@ -41,6 +41,10 @@ export interface OutOfStock extends StationPlace {
 
 export interface Station extends StationPlace {
   opening: Opening;
+  /** Far below the other stations of the area. */
+  unusuallyLow: boolean;
+  /** Liters burned by the detour. */
+  tripLiters: number;
   pricePerLiter: number;
   priceUpdatedAt: string | null;
   distanceKm: number;
@@ -63,6 +67,7 @@ export interface Trip {
 
 export interface Stop extends StationPlace {
   opening: Opening;
+  unusuallyLow: boolean;
   pricePerLiter: number;
   priceUpdatedAt: string | null;
   distanceSource: "road" | "estimate";
@@ -79,6 +84,10 @@ export interface Stop extends StationPlace {
 export type RefuelPlan = {
   route: Trip;
   reserveLiters: number;
+  /** L/100 km, adjusted to the speed of the trip. */
+  tripConsumption: number;
+  /** Mean price of the stations found, in EUR per liter. */
+  averagePrice: number | null;
   outOfStock: OutOfStock[];
   /** Stations left out because they are closed when passing. */
   closedCount: number;
@@ -178,6 +187,40 @@ export const findPlan = (
   post<RefuelPlan>(
     "/api/plan",
     { ...coordinates(origin), destination: coordinates(destination), ...request, corridorKm },
+    { tooLong: "Trajet trop long : 1 000 km à vol d'oiseau au maximum." },
+  );
+
+/** One way of driving the same trip. */
+export interface RouteCost {
+  distanceKm: number;
+  durationMin: number;
+  highwayKm: number;
+  highways: string[];
+  liters: number;
+  fuelCost: number;
+  tollCost: number;
+  timeCost: number;
+  totalCost: number;
+}
+
+export interface Comparison {
+  withMotorways: RouteCost;
+  without: RouteCost;
+  /** The service still took a motorway it was asked to avoid. */
+  avoidanceFailed: boolean;
+}
+
+export interface CompareRequest {
+  consumption: number;
+  pricePerLiter: number;
+  hourlyValue: number;
+  tollPer100Km: number;
+}
+
+export const compareRoutes = (origin: Point, destination: Point, request: CompareRequest) =>
+  post<Comparison>(
+    "/api/compare",
+    { ...coordinates(origin), destination: coordinates(destination), ...request },
     { tooLong: "Trajet trop long : 1 000 km à vol d'oiseau au maximum." },
   );
 

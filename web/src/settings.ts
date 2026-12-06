@@ -33,6 +33,8 @@ export interface Settings {
   avoidHighways: boolean;
   /** Application opened by the directions links. */
   gps: Gps;
+  /** Estimated toll, in EUR for 100 km of motorway. */
+  tollPer100Km: number;
 }
 
 const KEY = "settings-v2";
@@ -58,6 +60,7 @@ export const defaultSettings: Settings = {
   hourlyValue: 0,
   avoidHighways: false,
   gps: "google",
+  tollPer100Km: 9,
 };
 
 const within = (value: unknown, min: number, max: number): value is number =>
@@ -108,7 +111,11 @@ export function parseSettings(raw: string | null): Settings {
   } catch {
     // Unreadable: start from the defaults.
   }
-  const pick = (key: "level" | "radiusKm" | "corridorKm" | "hourlyValue", min: number, max: number) =>
+  const pick = (
+    key: "level" | "radiusKm" | "corridorKm" | "hourlyValue" | "tollPer100Km",
+    min: number,
+    max: number,
+  ) =>
     within(saved[key], min, max) ? saved[key] : defaultSettings[key];
 
   const vehicles = Array.isArray(saved.vehicles)
@@ -124,6 +131,7 @@ export function parseSettings(raw: string | null): Settings {
     corridorKm: pick("corridorKm", 1, 10),
     hourlyValue: pick("hourlyValue", 0, 200),
     avoidHighways: saved.avoidHighways === true,
+    tollPer100Km: pick("tollPer100Km", 0, 30),
     gps: saved.gps && Object.hasOwn(GPS_APPS, saved.gps) ? saved.gps : defaultSettings.gps,
   };
 }

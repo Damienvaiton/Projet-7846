@@ -2,8 +2,10 @@ import type { Point, Station } from "../api";
 import { formatDate, formatEuros, formatKm, formatPrice } from "../format";
 import { referenceStation, thresholdText, type Navigation } from "../results";
 import { stationTitle, stationWhere } from "../station";
+import { CalculationDetail } from "./CalculationDetail";
 import { DirectionsLink } from "./DirectionsLink";
 import { OpeningLine } from "./OpeningLine";
+import { PriceWarnings } from "./PriceWarnings";
 
 function savingsText(savings: number) {
   if (savings > 0) return `${formatEuros(savings)} gagnés`;
@@ -18,9 +20,11 @@ interface Props {
   mode: "nearby" | "route";
   destination: Point | null;
   navigation: Navigation;
+  /** Liters to put in the tank. */
+  liters: number;
 }
 
-export function StationList({ stations, mode, destination, navigation }: Props) {
+export function StationList({ stations, mode, destination, navigation, liters }: Props) {
   const reference = referenceStation(stations);
 
   return (
@@ -38,9 +42,9 @@ export function StationList({ stations, mode, destination, navigation }: Props) 
               {s.distanceSource === "estimate" && " (estimation)"}
             </p>
             {thresholdText(s) && <p>{thresholdText(s)}</p>}
-            {s.priceUpdatedAt && (
-              <p>Prix du {formatDate(s.priceUpdatedAt)}</p>
-            )}
+            {s.priceUpdatedAt && <p>Prix du {formatDate(s.priceUpdatedAt)}</p>}
+            <PriceWarnings station={s} />
+            {reference && <CalculationDetail station={s} reference={reference} liters={liters} />}
             <DirectionsLink station={s} destination={destination} navigation={navigation} />
           </div>
           <div className="figures">

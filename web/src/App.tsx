@@ -14,6 +14,7 @@ import { ClosedNotice } from "./components/ClosedNotice";
 import { GpsNotice } from "./components/GpsNotice";
 import { HighwayNotice } from "./components/HighwayNotice";
 import { InstallButton } from "./components/InstallButton";
+import { MotorwayComparison } from "./components/MotorwayComparison";
 import { OutOfStockNotice } from "./components/OutOfStockNotice";
 import { PlanSteps, PlanSummary } from "./components/PlanResults";
 import { SearchForm } from "./components/SearchForm";
@@ -40,13 +41,22 @@ type Results = {
   fuel: string;
   avoidHighways: boolean;
   closedCount: number;
+  consumption: number;
+  hourlyValue: number;
 } & (
   | { mode: "nearby"; stations: Station[]; destination: null; liters: number }
   | { mode: "route"; stations: Station[]; destination: Place; liters: number; trip: Trip }
   | { mode: "plan"; plan: RefuelPlan; destination: Place; startLiters: number }
 );
 
-function ResultsView({ results, gps }: { results: Results; gps: Gps }) {
+interface ViewProps {
+  results: Results;
+  gps: Gps;
+  toll: number;
+  onToll: (toll: number) => void;
+}
+
+function ResultsView({ results, gps, toll, onToll }: ViewProps) {
   const { origin, destination, outOfStock, fuel, avoidHighways, closedCount } = results;
   const navigation: Navigation = { gps, avoidHighways };
   // Stable between renders, so that the map is not reframed each time.
@@ -102,11 +112,33 @@ function ResultsView({ results, gps }: { results: Results; gps: Gps }) {
         {notice}
         {map}
         <PlanSteps {...props} />
+        {results.plan.averagePrice !== null && (
+          <MotorwayComparison
+            origin={origin}
+            destination={results.destination}
+            pricePerLiter={results.plan.averagePrice}
+            consumption={results.consumption}
+            hourlyValue={results.hourlyValue}
+            toll={toll}
+            onToll={onToll}
+          />
+        )}
       </>
     );
   }
 
   const { stations, mode, liters } = results;
+  const comparison = destination && stations[0] && (
+    <MotorwayComparison
+      origin={origin}
+      destination={destination}
+      pricePerLiter={stations[0].pricePerLiter}
+      consumption={results.consumption}
+      hourlyValue={results.hourlyValue}
+      toll={toll}
+      onToll={onToll}
+    />
+  );
   return (
     <>
       {stations.length > 0 && (
@@ -125,7 +157,9 @@ function ResultsView({ results, gps }: { results: Results; gps: Gps }) {
         mode={mode}
         destination={destination}
         navigation={navigation}
+        liters={liters}
       />
+      {comparison}
     </>
   );
 }
@@ -172,7 +206,13 @@ export function App() {
       rangeKm: Math.max(1, remainingKm(vehicle, level)),
       avoidHighways,
     };
-    const common = { origin, fuel: FUELS[vehicle.fuel], avoidHighways };
+    const common = {
+      origin,
+      fuel: FUELS[vehicle.fuel],
+      avoidHighways,
+      consumption: vehicle.consumption,
+      hourlyValue,
+    };
 
     setBusy(true);
     setMessage("");
@@ -249,7 +289,12 @@ export function App() {
       </header>
 
       {results ? (
-        <ResultsView results={results} gps={settings.gps} />
+        <ResultsView
+          results={results}
+          gps={settings.gps}
+          toll={settings.tollPer100Km}
+          onToll={(tollPer100Km) => setSettings((s) => ({ ...s, tollPer100Km }))}
+        />
       ) : (
         <SearchForm
           settings={settings}

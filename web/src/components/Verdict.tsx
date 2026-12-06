@@ -2,8 +2,10 @@ import type { Point, Station } from "../api";
 import { formatEuros, formatKm, formatPrice } from "../format";
 import { referenceStation, thresholdText, type Navigation } from "../results";
 import { stationTitle, stationWhere } from "../station";
+import { CalculationDetail } from "./CalculationDetail";
 import { DirectionsLink } from "./DirectionsLink";
 import { OpeningLine } from "./OpeningLine";
+import { PriceWarnings } from "./PriceWarnings";
 
 interface Props {
   stations: Station[];
@@ -37,6 +39,7 @@ export function Verdict({ stations, mode, liters, destination, navigation }: Pro
         {stationWhere(best)}
       </p>
       <OpeningLine opening={best.opening} />
+      <PriceWarnings station={best} />
       <dl>
         <div>
           <dt>Coût pour {liters} L</dt>
@@ -57,6 +60,7 @@ export function Verdict({ stations, mode, liters, destination, navigation }: Pro
       </dl>
       {!stay && threshold && <p>{threshold}</p>}
       {best.distanceSource === "estimate" && <p>Distance estimée, itinéraire indisponible.</p>}
+      <CalculationDetail station={best} reference={reference} liters={liters} />
       <DirectionsLink
         station={best}
         destination={destination}

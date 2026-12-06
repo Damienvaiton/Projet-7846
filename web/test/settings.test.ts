@@ -97,3 +97,11 @@ describe("directions application", () => {
     expect(parseSettings(null).gps).toBe("google");
   });
 });
+
+describe("toll estimate", () => {
+  it("is remembered within its limits", () => {
+    expect(parseSettings(JSON.stringify({ tollPer100Km: 12.5 })).tollPer100Km).toBe(12.5);
+    expect(parseSettings(JSON.stringify({ tollPer100Km: 500 })).tollPer100Km).toBe(9);
+    expect(parseSettings(null).tollPer100Km).toBe(9);
+  });
+});
